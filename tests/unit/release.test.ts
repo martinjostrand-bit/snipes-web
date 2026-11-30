@@ -73,3 +73,30 @@ describe("5.5 Versioning: release 1.0.0 after M5", () => {
     expect(copies).toEqual([]);
   });
 });
+
+// Spec 5.5 and 9.1 WP 16b: WP 16b ships in 1.0.0, as M5 is not yet released. It adds to the
+// 1.0.0 section that diagonal shots now step as in the original, and sets the section's date
+// to the date of its implementation commit, which cannot be before spec v0.24 (2026-11-26)
+// brought the package in. The heading is `## 1.0.0 – <yyyy-mm-dd> – M5 ...`.
+describe("5.5 Versioning: WP 16b ships in 1.0.0", () => {
+  const release = () =>
+    changelogSections().find((s) => s.heading.startsWith(`## ${RELEASE} `));
+
+  it("keeps package.json version at 1.0.0", () => {
+    expect(packageVersion()).toBe(RELEASE);
+  });
+
+  it("dates the 1.0.0 section on or after 2026-11-26", () => {
+    const date = /\b(\d{4}-\d{2}-\d{2})\b/.exec(release()?.heading ?? "")?.[1];
+    expect(date).toBeDefined();
+    expect(Number.isNaN(Date.parse(date ?? ""))).toBe(false);
+    expect((date ?? "") >= "2026-11-26").toBe(true);
+  });
+
+  it("lists that diagonal shots now step as in the original", () => {
+    const items = (release()?.body ?? []).filter((line) => /^- \S/.test(line));
+    expect(
+      items.some((line) => /diagonal/i.test(line) && /original/i.test(line)),
+    ).toBe(true);
+  });
+});

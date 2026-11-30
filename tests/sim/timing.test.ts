@@ -24,7 +24,9 @@ import { playOn as step } from "../play-on";
 //   move is possible (2.2, 2.10); after a step it waits 2 more ticks, or 1 if Space was held at
 //   that step. Staying put does not use up a step.
 // - Every shot in flight moves exactly one cell along its line per tick, until its next
-//   position is a wall or a corner gap (2.1, 2.5, 2.10).
+//   position is a wall or, for a diagonal shot, the straight position it tests first is
+//   (horizontal heading up, vertical heading down), which includes a corner gap (2.1, 2.5,
+//   2.10).
 // - A shot fires on a tick a fire key is held, Space is not held and at least 13 ticks have
 //   passed since the last shot, unless a wall is where it would start; then it uses no time.
 //   It appears just outside the player's footprint (2.10), before or after this tick's step.
@@ -105,16 +107,15 @@ function spawnFor(maze: Grid, player: Point, dx: number, dy: number): Point {
   });
 }
 
-// Spec 2.1, 2.5 and 2.10: whether a shot at `p` flying (dx, dy) is stopped by a wall or a
-// corner gap at its next step.
+// Spec 2.1, 2.5 and 2.10: whether a shot at `p` flying (dx, dy) is stopped at its next step:
+// by a wall, or for a diagonal shot by a wall at the straight position it tests first
+// (horizontal heading up, vertical heading down), which includes a corner gap.
 function shotBlocked(maze: Grid, p: Point, dx: number, dy: number): boolean {
   const next = { x: p.x + dx, y: p.y + dy };
+  const first = dy < 0 ? { x: next.x, y: p.y } : { x: p.x, y: next.y };
   return (
     !fits(maze, next, SHOT) ||
-    (dx !== 0 &&
-      dy !== 0 &&
-      !fits(maze, { x: next.x, y: p.y }, SHOT) &&
-      !fits(maze, { x: p.x, y: next.y }, SHOT))
+    (dx !== 0 && dy !== 0 && !fits(maze, first, SHOT))
   );
 }
 

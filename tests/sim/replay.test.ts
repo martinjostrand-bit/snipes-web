@@ -15,7 +15,11 @@ import {
 //   `{ seed, skill, inputs }`, the input log as run-length pairs [ticks held, input]. They were
 //   generated once and are only read here. (They were made from the game's own PRNG seeded with
 //   seed * 7919 + 1: keys held for 5 to 40 ticks at a time, one spell in 8 with no keys, Space
-//   one time in 4.)
+//   one time in 4.) WP 16b, when shots began to step as in the original (2.5), re-recorded
+//   the G3 game, whose shots no longer hit a hive, from seed 19 in the same way: for each
+//   spell, one `nextFloat` draw v each, in this order, the ticks 5 + floor(36v) (the last cut
+//   to end at 3,600), no keys when v < 1/8, and otherwise moveX and moveY ([-1, 0, 1] at
+//   floor(3v)), Space when v < 1/4, fireX and fireY.
 // - Between them there is a game at a letter from A to C and, for each of the four letter
 //   features of 2.6, a game with that feature on. Each log is at most 3,600 ticks.
 // - Each game is replayed twice from `createGame(seed, skill)`, one `step(state, input)` per
@@ -23,7 +27,11 @@ import {
 // - All randomness is in the state and `step` is the only way to change it (4.3), so the first
 //   replay freezes every state and input it steps: a change to one throws.
 // - Together the games reach a player death, a hive hit, a ghost appearing, a bounce of the
-//   player's shot, and a game that is won or over by the end of its log.
+//   player's shot, and a game that is won or over by the end of its log. A bounce is seen in
+//   the shots themselves (2.5): a diagonal shot of the player's whose first straight step
+//   (horizontal heading up, vertical heading down) is blocked stays where it is with that
+//   step's direction reversed; one whose second step is blocked moves to the first step's
+//   position with the other direction reversed.
 //
 // Determinism already holds, so these tests may pass before any code change
 // (9.2 step 1).
@@ -74,6 +82,53 @@ function deepFreeze<T>(value: T): T {
 }
 
 const label = (r: Recording): string => `${r.skill} seed ${r.seed}`;
+
+function mod(n: number, size: number): number {
+  return ((n % size) + size) % size;
+}
+
+// Spec 2.5: whether one of the player's shots bounced on the tick from `before` to `after`:
+// a shot in `after` that a diagonal shot in `before` became by a bounce on its first or its
+// second straight step. A shot fired on this tick, just outside the player's footprint in the
+// direction of the fire keys (2.10), does not count.
+function playerShotBounced(
+  before: GameState,
+  after: GameState,
+  input: InputState,
+): boolean {
+  const { width, height } = after.maze;
+  const fresh = (s: GameState["shots"][number]): boolean =>
+    s.dx === input.fireX &&
+    s.dy === input.fireY &&
+    s.x === mod(after.player.x + (s.dx < 0 ? -2 : s.dx > 0 ? 4 : 1), width) &&
+    s.y === mod(after.player.y + (s.dy < 0 ? -2 : s.dy > 0 ? 4 : 1), height);
+  return after.shots.some(
+    (a) =>
+      !fresh(a) &&
+      before.shots.some((b) => {
+        if (b.dx === 0 || b.dy === 0) return false;
+        const horizontalFirst = b.dy < 0;
+        const sameX = a.dx === b.dx;
+        const sameY = a.dy === b.dy;
+        // Blocked on the first step: where it was, that step's direction reversed.
+        if (
+          a.x === b.x &&
+          a.y === b.y &&
+          (horizontalFirst ? !sameX && sameY : sameX && !sameY)
+        ) {
+          return true;
+        }
+        // Blocked on the second: at the first step's position, the other reversed.
+        const firstX = mod(b.x + (horizontalFirst ? b.dx : 0), width);
+        const firstY = mod(b.y + (horizontalFirst ? 0 : b.dy), height);
+        return (
+          a.x === firstX &&
+          a.y === firstY &&
+          (horizontalFirst ? sameX && !sameY : !sameX && sameY)
+        );
+      }),
+  );
+}
 const EACH = RECORDINGS.map((r) => [label(r), r] as const);
 
 describe("6.2 Determinism: the recorded games", () => {
@@ -173,8 +228,7 @@ describe("6.2 Determinism: the recorded games", () => {
           if (state.ghosts.length > before.ghosts.length) {
             reached.ghostAppears = true;
           }
-          // Spec 3: for each of the player's shots that moved on this tick, whether it bounced.
-          if (state.motion.bouncedShots.includes(true)) {
+          if (playerShotBounced(before, state, input)) {
             reached.playerShotBounces = true;
           }
         }

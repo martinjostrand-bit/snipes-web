@@ -23,8 +23,11 @@ import { playOn as step } from "../play-on";
 // `state.shots`, each a 2 x 2 footprint whose position (`x`, `y`) is its top-left cell, and
 // whose direction is (`dx`, `dy`). A shot appears just outside the player's footprint in the
 // firing direction (2.10), travels in a straight line faster than any creature, and
-// disappears when it would enter a wall or squeeze diagonally through a corner gap; the wall
-// is unharmed.
+// disappears when it would enter a wall; the wall is unharmed. Spec 2.5 (v0.24, WP 16b): a
+// diagonal shot steps as two straight steps, the horizontal one first heading up-left or
+// up-right and the vertical one first heading down-left or down-right, and disappears at the
+// first blocked one. So it stops at a corner gap and at a wall end that blocks the straight
+// position it tests first, and passes one that blocks only the other.
 //
 // `moveShots(maze, shots, targets)` moves every shot on by one tick and returns the shots
 // still flying and `hits`: for every shot that entered a cell of a target's footprint this
@@ -168,8 +171,9 @@ interface Plan {
 
 // Spec 2.1, 2.5 and 2.10, the test's own model: from `start` the shot steps one cell at a time
 // along (dx, dy). It stops before a position whose footprint covers a wall, and before a
-// diagonal step whose two straight positions both cover a wall (a corner gap). It hits the
-// first target whose footprint the next position overlaps.
+// diagonal step whose straight position tested first covers a wall (horizontal first heading
+// up, vertical first heading down), which includes a corner gap. It hits the first target
+// whose footprint the next position overlaps.
 function plan(
   maze: Grid,
   start: Point,
@@ -185,12 +189,9 @@ function plan(
   let p = start;
   while (path.length < limit) {
     const next = { x: p.x + dx, y: p.y + dy };
+    const first = dy < 0 ? { x: next.x, y: p.y } : { x: p.x, y: next.y };
     const blocked =
-      !fits(maze, next) ||
-      (dx !== 0 &&
-        dy !== 0 &&
-        !fits(maze, { x: next.x, y: p.y }) &&
-        !fits(maze, { x: p.x, y: next.y }));
+      !fits(maze, next) || (dx !== 0 && dy !== 0 && !fits(maze, first));
     const entered = targets.flatMap((t, i) =>
       overlaps(maze, shotBox(next), t) ? [i] : [],
     );
@@ -782,19 +783,26 @@ describe("2.1 Maze / 2.10 Sizes: a diagonal shot stops at a corner gap", () => {
   );
 
   it.each(DIAGONALS)(
-    "fired %s, it passes where only one of the two straight positions is shut",
+    "fired %s, it stops where the straight position it tests first is shut, and passes where only the other is",
     (_name, dx, dy) => {
+      // Spec 2.5: heading up the horizontal step is tested first, heading down the vertical.
       const spawn = spawnFor(player, dx, dy);
       for (let g = 0; g <= 6; g++) {
         const { horizontal, vertical } = gapWalls(spawn, dx, dy, g);
-        for (const wall of [horizontal, vertical]) {
+        const [first, second] =
+          dy < 0 ? [horizontal, vertical] : [vertical, horizontal];
+        for (const [wall, stops] of [
+          [first, true],
+          [second, false],
+        ] as const) {
           // A wall line further on ends the flight.
           const end = mod(spawn.x + 20 * dx, 64);
           const maze = createGrid(64, 64, (p) =>
             same(p, wall) || p.x === end ? "wall" : "open",
           );
           const expected = checkFlight(maze, player, dx, dy);
-          expect(expected.path.length).toBeGreaterThan(g + 1);
+          if (stops) expect(expected.path).toHaveLength(g + 1);
+          else expect(expected.path.length).toBeGreaterThan(g + 1);
         }
       }
     },
