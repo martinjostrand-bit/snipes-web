@@ -2,7 +2,7 @@
 
 Each release covers one milestone (spec 5.5 and 9). Versions follow semantic versioning.
 
-## 1.0.0 – 2026-11-25 – M5 Options and polish
+## 1.0.0 – 2026-11-30 – M5 Options and polish
 
 - The skill letter now switches the original's four features on or off: A to C have none, Z has all of them.
 - Ghosts (D–F, I–L, O, P, S–Z): a snipe hit on its spear half leaves a ghost on its face half. Ghosts are fast, chase the player closely and do not shoot, but one may burst next to the player and kill it. One shot kills a ghost for 10 points. The HUD now shows the enemies left, snipes and ghosts together.
@@ -10,6 +10,7 @@ Each release covers one milestone (spec 5.5 and 9). Versions follow semantic ver
 - Deadly walls (M–Z): walking into a wall, or diagonally through a corner gap, kills the player instead of sliding along it.
 - Hives resist snipe shots (W–Z): a snipe's shot stops at a hive without damaging it.
 - A shot that covers several enemies hits only the first of them.
+- Diagonal shots, the player's and the snipes', now step as in the original: each step is a sideways and an up-or-down step tested in turn, so a shot stops at a wall end that blocks the step it tests first, and a bounce reverses only the blocked direction.
 
 ## 0.5.0 – 2026-11-24 – M4 Game flow
 
