@@ -14,8 +14,10 @@ import {
 //
 // Every tick, every shot in flight is accounted for. A player's shot (`state.shots`) either
 // moved one cell along its direction (`dx`, `dy`) from where it was, its next step being open
-// (2.10); or bounced: it is where it was, it is diagonal, its next step was blocked, and its
-// direction turned as 2.5 says; or it is new, just outside the player's footprint in its
+// (2.10); or bounced as 2.5 says (v0.24, WP 16b): it is diagonal, and its first straight step
+// (horizontal heading up, vertical heading down) was blocked, so it is where it was with that
+// step's direction reversed, or its second was, so it is at the first step's position with
+// the other direction reversed; or it is new, just outside the player's footprint in its
 // direction (2.10). No shot bounces more than 8 times. A snipe's shot (`state.snipeShots`)
 // either moved on along its direction or is new, just outside a snipe's footprint in the
 // snipe's direction (2.4): it never bounces. No cell covered by a shot is a wall (6.2). At
@@ -93,23 +95,38 @@ function fits(maze: Grid, p: Point): boolean {
   return true;
 }
 
-// Spec 2.10: whether a shot at p going d may not move on, and which straight positions on
-// the way are blocked.
-function blockedAt(maze: Grid, p: Point, [dx, dy]: Dir) {
-  const across = !fits(maze, { x: p.x + dx, y: p.y });
-  const down = !fits(maze, { x: p.x, y: p.y + dy });
-  const blocked =
-    !fits(maze, { x: p.x + dx, y: p.y + dy }) ||
-    (diagonal([dx, dy]) && across && down);
-  return { blocked, across, down };
+// Spec 2.5: the position after a diagonal shot's first straight step from p: horizontal
+// heading up, vertical heading down.
+function firstStep(p: Point, [dx, dy]: Dir): Point {
+  return dy < 0 ? { x: p.x + dx, y: p.y } : { x: p.x, y: p.y + dy };
 }
 
-// Spec 2.5: the direction a diagonal shot at p going d bounces to, and what kind of bounce.
-function bounce(maze: Grid, p: Point, d: Dir): { dir: Dir; kind: string } {
-  const { across, down } = blockedAt(maze, p, d);
-  if (across && !down) return { dir: [(0 - d[0]) as Axis, d[1]], kind: "dx" };
-  if (down && !across) return { dir: [d[0], (0 - d[1]) as Axis], kind: "dy" };
-  return { dir: [(0 - d[0]) as Axis, (0 - d[1]) as Axis], kind: "both" };
+// Spec 2.5 and 2.10: whether a shot at p going d may not move on.
+function blockedAt(maze: Grid, p: Point, d: Dir): { blocked: boolean } {
+  const blocked =
+    !fits(maze, plus(p, d)) || (diagonal(d) && !fits(maze, firstStep(p, d)));
+  return { blocked };
+}
+
+// Spec 2.5: where a blocked diagonal shot at p going d is after a bounce, its new direction,
+// and what kind of bounce it was: on the first step it stays and that step's direction
+// reverses; on the second it ends at the first step's position and the other reverses.
+function bounce(
+  maze: Grid,
+  p: Point,
+  [dx, dy]: Dir,
+): { at: Point; dir: Dir; kind: string } {
+  const flipX: Dir = [(0 - dx) as Axis, dy];
+  const flipY: Dir = [dx, (0 - dy) as Axis];
+  if (!fits(maze, firstStep(p, [dx, dy]))) {
+    return dy < 0
+      ? { at: wrapped(maze, p), dir: flipX, kind: "first step, dx" }
+      : { at: wrapped(maze, p), dir: flipY, kind: "first step, dy" };
+  }
+  const at = wrapped(maze, firstStep(p, [dx, dy]));
+  return dy < 0
+    ? { at, dir: flipY, kind: "second step, dy" }
+    : { at, dir: flipX, kind: "second step, dx" };
 }
 
 // Spec 2.10: where a shot fired d appears, next to a footprint of width x height at p.
@@ -188,9 +205,9 @@ function check(
         count = watch.counts[i];
         break;
       }
-      if (blocked && diagonal(bd) && at(b, a)) {
+      if (blocked && diagonal(bd)) {
         const turn = bounce(maze, b, bd);
-        if (same(turn.dir, d)) {
+        if (at(turn.at, a) && same(turn.dir, d)) {
           count = watch.counts[i] + 1;
           watch.kinds.set(turn.kind, (watch.kinds.get(turn.kind) ?? 0) + 1);
           break;
@@ -299,7 +316,12 @@ describe("6.2 Invariants: shots in whole games at letters with bouncing (2.5, 2.
         diagonalShots += w.diagonalShots;
       }
       expect(diagonalShots).toBeGreaterThan(50);
-      for (const kind of ["dx", "dy", "both"]) {
+      for (const kind of [
+        "first step, dx",
+        "first step, dy",
+        "second step, dx",
+        "second step, dy",
+      ]) {
         expect(kinds.get(kind) ?? 0, kind).toBeGreaterThan(0);
       }
       expect(most).toBeGreaterThan(1);

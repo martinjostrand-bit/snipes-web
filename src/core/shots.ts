@@ -44,13 +44,16 @@ function spawnOffset(d: -1 | 0 | 1, size: number): number {
   return d > 0 ? size : (size - SHOT_SIZE) / 2;
 }
 
-// Spec 2.1, 2.5 and 2.10: moves every shot on by one cell along its line, one tick's flight.
-// A shot disappears when that cell would put its footprint on a wall or squeeze it diagonally
-// through a corner gap, and when its footprint already covers a cell of a target's footprint
-// (a shot fired onto a target) or enters one; then `hits` gets that target's index. Walls are
-// unharmed. A diagonal shot with bounces left bounces instead of stopping: it stays where it is
-// and turns, using one bounce. Once it has bounced, `afterBounce` are its targets too, after
-// all of `targets`.
+// Spec 2.1, 2.5 and 2.10: moves every shot on by one tick's flight. A straight shot takes one
+// straight step of one cell; a diagonal shot takes two, tested in turn: the horizontal one
+// first heading up, the vertical one first heading down, the second from the first step's
+// position. A shot disappears at the first step that would put its footprint on a wall, and
+// when its footprint already covers a cell of a target's footprint (a shot fired onto a
+// target) or enters one at its new position; then `hits` gets that target's index. Walls are
+// unharmed. A diagonal shot with bounces left bounces instead of stopping, using one bounce:
+// the blocked step's direction reverses, and the shot stays where it is when its first step
+// was blocked, or ends at the first step's position, hitting what it covers there, when its
+// second was. Once it has bounced, `afterBounce` are its targets too, after all of `targets`.
 export function moveShots(
   maze: Grid,
   shots: readonly Shot[],
@@ -59,37 +62,45 @@ export function moveShots(
 ): { shots: Shot[]; hits: number[] } {
   const flying: Shot[] = [];
   const hits: number[] = [];
+  const aimedAt = (s: Shot) =>
+    s.bounced ? [...targets, ...afterBounce] : targets;
   for (const shot of shots) {
     const { x, y, dx, dy } = shot;
-    const all = shot.bounced ? [...targets, ...afterBounce] : targets;
-    const struck = all.findIndex((t) => overlaps(maze, shot, t));
+    const struck = aimedAt(shot).findIndex((t) => overlaps(maze, shot, t));
     if (struck >= 0) {
       hits.push(struck);
       continue;
     }
-    const next = wrap(maze, { x: x + dx, y: y + dy });
+    const left = shot.bounces ?? 0;
     const diagonal = dx !== 0 && dy !== 0;
-    const across = !fits(maze, next.x, y);
-    const down = !fits(maze, x, next.y);
-    if (!fits(maze, next.x, next.y) || (diagonal && across && down)) {
-      const left = shot.bounces ?? 0;
-      if (diagonal && left > 0) {
-        // Spec 2.5: when only one straight position is blocked, the direction along that axis
-        // reverses; when both or neither are, it comes back the way it came.
-        const back = across === down;
+    const first = wrap(maze, dy < 0 ? { x: x + dx, y } : { x, y: y + dy });
+    if (diagonal && !fits(maze, first.x, first.y)) {
+      // Spec 2.5: blocked on its first step, it stays and hits nothing on this tick.
+      if (left > 0) {
         flying.push({
           ...shot,
-          dx: back || across ? (-dx as -1 | 1) : dx,
-          dy: back || down ? (-dy as -1 | 1) : dy,
+          ...(dy < 0 ? { dx: -dx as -1 | 1 } : { dy: -dy as -1 | 1 }),
           bounces: left - 1,
           bounced: true,
         });
       }
       continue;
     }
-    const hit = all.findIndex((t) => overlaps(maze, next, t));
+    let moved: Shot = { ...shot, ...wrap(maze, { x: x + dx, y: y + dy }) };
+    if (!fits(maze, moved.x, moved.y)) {
+      if (!diagonal || left === 0) continue;
+      // Spec 2.5: blocked on its second step, it ends at the first step's position.
+      moved = {
+        ...shot,
+        ...first,
+        ...(dy < 0 ? { dy: -dy as -1 | 1 } : { dx: -dx as -1 | 1 }),
+        bounces: left - 1,
+        bounced: true,
+      };
+    }
+    const hit = aimedAt(moved).findIndex((t) => overlaps(maze, moved, t));
     if (hit >= 0) hits.push(hit);
-    else flying.push({ ...shot, ...next });
+    else flying.push(moved);
   }
   return { shots: flying, hits };
 }

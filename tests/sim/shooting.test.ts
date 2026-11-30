@@ -175,7 +175,9 @@ interface Plan {
 }
 
 // Spec 2.1, 2.5 and 2.10, the test's own model of a flight: one cell at a time along (dx, dy),
-// stopping before a wall or a corner gap, hitting the first target whose footprint it enters.
+// stopping before a wall, or before a diagonal step whose straight position tested first
+// (horizontal heading up, vertical heading down, 2.5) covers a wall, which includes a corner
+// gap; hitting the first target whose footprint it enters.
 function plan(
   maze: Grid,
   start: Point,
@@ -188,12 +190,9 @@ function plan(
   let p = start;
   while (path.length < limit) {
     const next = { x: p.x + dx, y: p.y + dy };
+    const first = dy < 0 ? { x: next.x, y: p.y } : { x: p.x, y: next.y };
     const blocked =
-      !fits(maze, next) ||
-      (dx !== 0 &&
-        dy !== 0 &&
-        !fits(maze, { x: next.x, y: p.y }) &&
-        !fits(maze, { x: p.x, y: next.y }));
+      !fits(maze, next) || (dx !== 0 && dy !== 0 && !fits(maze, first));
     const entered = targets.flatMap((t, i) =>
       overlaps(maze, shotBox(next), t) ? [i] : [],
     );
@@ -381,7 +380,8 @@ describe("2.5 Bullets: every flight follows the rules (2.1, 2.10)", () => {
     }
 
     expect(problems).toEqual([]);
-    // Guards: enough flights, some hitting targets and some stopped by corner gaps.
+    // Guards: enough flights, some hitting targets and some stopped by corner gaps or wall
+    // ends with the diagonal position open.
     expect(checked).toBeGreaterThan(100);
     expect(hit).toBeGreaterThan(5);
     expect(gaps).toBeGreaterThan(0);

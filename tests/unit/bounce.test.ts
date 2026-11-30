@@ -21,11 +21,14 @@ import { playOn as step } from "../play-on";
 // - The shots in flight stay in `state.shots`, each with its position (`x`, `y`, its top-left
 //   cell) and direction (`dx`, `dy`), as in the WP 08 tests. How a shot keeps its bounces left
 //   is the implementation's, but it is plain data in the state.
-// - A bounce uses the tick's move (2.5): on that tick the shot stays where it is and its
-//   direction changes. Only the horizontal straight position blocked: dx reverses; only the
-//   vertical one: dy reverses; both (a corner or a corner gap) or neither (the end of a wall):
-//   both reverse. With no bounces left it stops at the next wall, or corner gap, like any
-//   shot: it disappears on the tick it would move there.
+// - Spec 2.5 (v0.24, WP 16b): a diagonal shot steps as two straight steps, the horizontal one
+//   first heading up-left or up-right and the vertical one first heading down-left or
+//   down-right. A bounce reverses only the blocked step's direction and uses one bounce:
+//   blocked on its first step the shot stays where it is; blocked on its second it ends the
+//   tick at the first step's position. So a corner or a corner gap takes two bounces on two
+//   ticks in a row. With no bounces left it stops at the first blocked step, like any shot:
+//   it disappears on the tick it would step there. (WP 16b replaced the WP 16 rule that a
+//   bounce stays put and reverses both directions at a corner, a corner gap or a wall end.)
 // - A shot that has bounced hits the player in play, who comes last in the order of 2.5, and
 //   kills it (2.2): `state.lives` drops by one and `state.respawn` is above 0.
 //
@@ -143,41 +146,62 @@ interface Flying {
   readonly dir: Dir;
 }
 
-// Spec 2.10: whether a shot at p going d may not move on, and which straight positions on
-// the way are blocked.
-function blockedAt(maze: Grid, p: Point, [dx, dy]: Dir) {
-  const across = !fits(maze, { x: p.x + dx, y: p.y });
-  const down = !fits(maze, { x: p.x, y: p.y + dy });
-  const diagonal = dx !== 0 && dy !== 0;
-  const blocked =
-    !fits(maze, { x: p.x + dx, y: p.y + dy }) || (diagonal && across && down);
-  return { blocked, across, down, diagonal };
+// Spec 2.5: heading up-left or up-right the horizontal step comes first, heading down-left or
+// down-right the vertical one.
+function firstStep(p: Point, [dx, dy]: Dir): Point {
+  return dy < 0 ? { x: p.x + dx, y: p.y } : { x: p.x, y: p.y + dy };
 }
 
-// Spec 2.5: the direction a diagonal shot at p going d bounces to.
-function bounced(maze: Grid, p: Point, d: Dir): Dir {
-  const { across, down } = blockedAt(maze, p, d);
-  if (across && !down) return [(0 - d[0]) as Axis, d[1]];
-  if (down && !across) return [d[0], (0 - d[1]) as Axis];
-  return opposite(d);
+// Spec 2.5 and 2.10: what a shot at p going d with `left` bounces left does on its next tick,
+// walls only: it moves on, stops, or bounces on its first or its second straight step, and
+// where it is after it with which direction.
+function stepAt(
+  maze: Grid,
+  p: Point,
+  d: Dir,
+  left: number,
+): { kind: "move" | "stop" | "first" | "second"; next?: Flying } {
+  const [dx, dy] = d;
+  if (dx === 0 || dy === 0) {
+    const next = plus(p, d);
+    return fits(maze, next)
+      ? { kind: "move", next: { ...wrapped(maze, next), dir: d } }
+      : { kind: "stop" };
+  }
+  const first = firstStep(p, d);
+  if (!fits(maze, first)) {
+    if (left === 0) return { kind: "stop" };
+    const dir: Dir = dy < 0 ? [(0 - dx) as Axis, dy] : [dx, (0 - dy) as Axis];
+    return { kind: "first", next: { ...wrapped(maze, p), dir } };
+  }
+  if (!fits(maze, plus(p, d))) {
+    if (left === 0) return { kind: "stop" };
+    const dir: Dir = dy < 0 ? [dx, (0 - dy) as Axis] : [(0 - dx) as Axis, dy];
+    return { kind: "second", next: { ...wrapped(maze, first), dir } };
+  }
+  return { kind: "move", next: { ...wrapped(maze, plus(p, d)), dir: d } };
 }
 
 // Where a shot that starts at `start` going d with n bounces is on each tick, from the tick
-// it appears to the last tick before it disappears at a wall. Nothing else is in its way.
-function model(maze: Grid, start: Point, d: Dir, n: number): Flying[] {
+// it appears to the last tick before it disappears at a wall, or its first `limit` ticks.
+// Nothing else is in its way.
+function model(
+  maze: Grid,
+  start: Point,
+  d: Dir,
+  n: number,
+  limit?: number,
+): Flying[] {
   const path: Flying[] = [{ ...wrapped(maze, start), dir: d }];
   let left = n;
-  while (path.length < 5000) {
+  while (path.length < (limit ?? 5000)) {
     const at = path[path.length - 1];
-    const { blocked, diagonal } = blockedAt(maze, at, at.dir);
-    if (!blocked) {
-      path.push({ ...wrapped(maze, plus(at, at.dir)), dir: at.dir });
-      continue;
-    }
-    if (!diagonal || left === 0) return path;
-    left--;
-    path.push({ x: at.x, y: at.y, dir: bounced(maze, at, at.dir) });
+    const { kind, next } = stepAt(maze, at, at.dir, left);
+    if (next === undefined) return path;
+    if (kind !== "move") left--;
+    path.push(next);
   }
+  if (limit !== undefined) return path;
   throw new Error("The test's flight never ends");
 }
 
@@ -361,36 +385,55 @@ interface Kind {
   readonly name: string;
   /** The wall cells. */
   readonly walls: (q: Point, d: Dir) => Point[];
-  /** The direction a shot at q going d bounces to. */
-  readonly turned: (d: Dir) => Dir;
+  /** Where a bouncing shot at q going d is after its bounce, and its direction (2.5). */
+  readonly after: (q: Point, d: Dir) => Flying;
 }
 
-// A horizontal wall across its way: only the vertical straight position is blocked.
+// Spec 2.5: a bounce on the first step stays where it is and reverses that step's direction
+// (dx heading up, dy heading down); a bounce on the second step ends at the first step's
+// position and reverses the other direction.
+function onFirst(q: Point, [dx, dy]: Dir): Flying {
+  return {
+    ...q,
+    dir: dy < 0 ? [(0 - dx) as Axis, dy] : [dx, (0 - dy) as Axis],
+  };
+}
+
+function onSecond(q: Point, [dx, dy]: Dir): Flying {
+  return {
+    ...firstStep(q, [dx, dy]),
+    dir: dy < 0 ? [dx, (0 - dy) as Axis] : [(0 - dx) as Axis, dy],
+  };
+}
+
+// A horizontal wall across its way: only the vertical straight position is blocked. Heading
+// down that is the first step, heading up the second: dy reverses either way.
 const ROW: Kind = {
-  name: "a horizontal wall: only the vertical straight position blocked, dy reverses",
+  name: "a horizontal wall: dy reverses, on the first step heading down and the second heading up",
   walls: (q, d) =>
     range(-10, 10).map((i) => ({ x: q.x + i, y: beyond(q, d).ry })),
-  turned: ([dx, dy]) => [dx, (0 - dy) as Axis],
+  after: (q, d) => (d[1] > 0 ? onFirst(q, d) : onSecond(q, d)),
 };
 
-// A vertical wall across its way: only the horizontal straight position is blocked.
+// A vertical wall across its way: only the horizontal straight position is blocked. Heading
+// up that is the first step, heading down the second: dx reverses either way.
 const COLUMN: Kind = {
-  name: "a vertical wall: only the horizontal straight position blocked, dx reverses",
+  name: "a vertical wall: dx reverses, on the first step heading up and the second heading down",
   walls: (q, d) =>
     range(-10, 10).map((i) => ({ x: beyond(q, d).cx, y: q.y + i })),
-  turned: ([dx, dy]) => [(0 - dx) as Axis, dy],
+  after: (q, d) => (d[1] < 0 ? onFirst(q, d) : onSecond(q, d)),
 };
 
 const CORNER: Kind = {
-  name: "an inside corner: both straight positions blocked, both reverse",
+  name: "an inside corner: the first step is blocked",
   walls: (q, d) => [...ROW.walls(q, d), ...COLUMN.walls(q, d)],
-  turned: opposite,
+  after: onFirst,
 };
 
 // Two wall cells that touch at a corner: the diagonal position is open, both straight
 // positions are blocked (2.1, 2.10).
 const GAP: Kind = {
-  name: "a corner gap: both straight positions blocked, both reverse",
+  name: "a corner gap: the first step is blocked",
   walls: (q, [dx, dy]) => {
     const { cx, ry } = beyond(q, [dx, dy]);
     return [
@@ -398,22 +441,22 @@ const GAP: Kind = {
       { x: dx > 0 ? q.x : q.x + 1, y: ry },
     ];
   },
-  turned: opposite,
+  after: onFirst,
 };
 
 // A horizontal wall whose end is the diagonal position's far corner: neither straight
-// position is blocked.
+// position is blocked, so only the second step is.
 const WALL_END: Kind = {
-  name: "the end of a wall: neither straight position blocked, both reverse",
+  name: "the end of a wall: the second step is blocked",
   walls: (q, [dx, dy]) => {
     const { cx, ry } = beyond(q, [dx, dy]);
     return range(0, 10).map((i) => ({ x: cx + i * dx, y: ry }));
   },
-  turned: opposite,
+  after: onSecond,
 };
 
 const KINDS = [ROW, COLUMN, CORNER, GAP, WALL_END];
-const BACK_KINDS = [CORNER, GAP, WALL_END];
+const BACK_KINDS = [CORNER, GAP];
 
 // The player in an open field; a shot it fires d reaches Q after K moves, and meets the walls
 // of a kind on its next step.
@@ -434,21 +477,28 @@ describe("2.10 Sizes: the places the bounce tests use", () => {
   it.each(KINDS.map((k) => [k.name, k] as const))("%s", (_, kind) => {
     for (const [name, d] of DIAGONALS) {
       const { start, q, maze } = layout(kind, d);
-      const path = model(maze, start, d, 1);
+      const path = model(maze, start, d, 1, K + 2);
       for (let t = 0; t <= K; t++) {
         expect(path[t], name).toEqual({ ...plus(start, d, t), dir: d });
       }
-      expect(path[K + 1], name).toEqual({ ...q, dir: kind.turned(d) });
-      const { across, down, blocked } = blockedAt(maze, q, d);
-      expect(blocked, name).toBe(true);
-      if (kind === ROW) expect([across, down], name).toEqual([false, true]);
-      if (kind === COLUMN) expect([across, down], name).toEqual([true, false]);
-      if (kind === CORNER || kind === GAP) {
-        expect([across, down], name).toEqual([true, true]);
+      expect(path[K + 1], name).toEqual(kind.after(q, d));
+      const across = !fits(maze, { x: q.x + d[0], y: q.y });
+      const down = !fits(maze, { x: q.x, y: q.y + d[1] });
+      const diagonal = !fits(maze, plus(q, d));
+      if (kind === ROW) {
+        expect([across, down, diagonal], name).toEqual([false, true, true]);
       }
-      if (kind === GAP) expect(fits(maze, plus(q, d)), name).toBe(true);
+      if (kind === COLUMN) {
+        expect([across, down, diagonal], name).toEqual([true, false, true]);
+      }
+      if (kind === CORNER) {
+        expect([across, down, diagonal], name).toEqual([true, true, true]);
+      }
+      if (kind === GAP) {
+        expect([across, down, diagonal], name).toEqual([true, true, false]);
+      }
       if (kind === WALL_END) {
-        expect([across, down], name).toEqual([false, false]);
+        expect([across, down, diagonal], name).toEqual([false, false, true]);
       }
       // The player's footprint is open and away from every wall.
       for (let y = P.y - 1; y <= P.y + PLAYER; y++) {
@@ -520,26 +570,30 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
   });
 
   it("with no bounces left it stops at the next wall, also at a corner gap", () => {
-    // Fired down-right, the shot bounces off a horizontal wall at Q to go up-right, and meets
-    // a corner gap at Q2. With N = 1 it stops there; with N = 2 it bounces back the way it
-    // came, down-left to Q, and stops at the horizontal wall.
+    // Fired down-right, the shot bounces off a horizontal wall at Q, on its first step, to go
+    // up-right, and meets a corner gap at Q2. With N = 1 it stops there. With N = 2 it
+    // bounces there on its first step, to go up-left, and stops on the next tick, its second
+    // step being blocked. With N = 3 that second step bounces too: it ends that tick one cell
+    // left of Q2 going down-left, and stops at the horizontal wall.
     const d = DOWN_RIGHT;
     const start = spawnFor(P, d);
     const q = plus(start, d, K);
     const up: Dir = [1, -1];
     const q2 = plus(q, up, 6);
     const maze = grid(240, 240, [...ROW.walls(q, d), ...GAP.walls(q2, up)]);
-    const once = model(maze, start, d, 1);
-    const twice = model(maze, start, d, 2);
+    const paths = [1, 2, 3].map((n) => model(maze, start, d, n));
     // Guards on the test's own layout.
-    expect(once[once.length - 1]).toEqual({ ...q2, dir: up });
-    expect(twice[twice.length - 1]).toEqual({ ...q, dir: DOWN_LEFT });
-    expect(bounces(twice)).toBe(2);
+    expect(paths[0][paths[0].length - 1]).toEqual({ ...q2, dir: up });
+    expect(paths[1][paths[1].length - 1]).toEqual({ ...q2, dir: UP_LEFT });
+    expect(paths[2][paths[2].length - 1]).toEqual({
+      x: q.x - 1,
+      y: q.y,
+      dir: DOWN_LEFT,
+    });
+    expect(paths.map(bounces)).toEqual([1, 2, 3]);
 
-    for (const [n, expected] of [
-      [1, once],
-      [2, twice],
-    ] as const) {
+    for (const [i, expected] of paths.entries()) {
+      const n = i + 1;
       const watched = watch(arena({ maze, player: P, rng: rngFor(n) }), d);
       expect(watched.ended, `N = ${n}`).toBe(true);
       expect(watched.path, `N = ${n}`).toEqual(expected);
@@ -585,11 +639,11 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
 
 describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
   it.each(KINDS.map((k) => [k.name, k] as const))(
-    "at %s, staying put on the tick it bounces",
+    "at %s, reversing only the blocked step's direction",
     (_, kind) => {
       for (const [name, d] of DIAGONALS) {
         const { start, q, maze } = layout(kind, d);
-        const begin = arena({ maze, player: P });
+        const begin = arena({ maze, player: P, rng: rngFor(MOST) });
         const { states, path } = watch(begin, d, { limit: K + 3 });
         for (let t = 0; t <= K; t++) {
           expect(path[t], `${name}, tick ${t + 1}`).toEqual({
@@ -597,15 +651,10 @@ describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
             dir: d,
           });
         }
-        const turned = kind.turned(d);
-        expect(path[K + 1], `${name}: the bounce`).toEqual({
-          ...q,
-          dir: turned,
-        });
-        expect(path[K + 2], `${name}: after the bounce`).toEqual({
-          ...plus(q, turned),
-          dir: turned,
-        });
+        expect(path[K + 1], `${name}: the bounce`).toEqual(kind.after(q, d));
+        expect(path[K + 2], `${name}: after the bounce`).toEqual(
+          model(maze, start, d, MOST, K + 3)[K + 2],
+        );
         for (const s of states) expect(s.lives).toBe(begin.lives);
       }
     },
@@ -621,32 +670,42 @@ describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
             limit: K + 3,
           });
           expect(path[K], `${kind.name}, ${name}`).toEqual({ ...q, dir: d });
-          expect(path[K + 1], `${kind.name}, ${name}`).toEqual({
-            ...q,
-            dir: kind.turned(d),
-          });
+          expect(path[K + 1], `${kind.name}, ${name}`).toEqual(
+            kind.after(q, d),
+          );
         }
       }
     },
   );
 
   it.each(BACK_KINDS.map((k) => [k.name, k] as const))(
-    "at %s, it comes back the way it came",
+    "at %s, it bounces on two ticks and comes back the way it came, one cell aside heading up",
     (_, kind) => {
       for (const [name, d] of DIAGONALS) {
         const { start, q, maze } = layout(kind, d);
-        const { path } = watch(arena({ maze, player: P }), d, {
-          limit: 2 * K + 3,
-        });
+        const { path } = watch(
+          arena({ maze, player: P, rng: rngFor(MOST) }),
+          d,
+          {
+            limit: 2 * K + 4,
+          },
+        );
         const back = opposite(d);
-        expect(path[K + 1], name).toEqual({ ...q, dir: back });
+        // Heading down both bounces are on the first step; heading up the second is on the
+        // second step, one cell sideways (2.5).
+        const aside = d[1] < 0 ? { x: q.x - d[0], y: q.y } : q;
+        expect(path[K + 1], name).toEqual(kind.after(q, d));
+        expect(path[K + 2], name).toEqual({ ...aside, dir: back });
         for (let t = 1; t <= K; t++) {
-          expect(path[K + 1 + t], `${name}, ${t} back`).toEqual({
-            ...plus(q, back, t),
+          expect(path[K + 2 + t], `${name}, ${t} back`).toEqual({
+            ...plus(aside, back, t),
             dir: back,
           });
         }
-        expect(where(path[2 * K + 1]), name).toEqual(start);
+        expect(where(path[2 * K + 2]), name).toEqual({
+          x: start.x + aside.x - q.x,
+          y: start.y,
+        });
       }
     },
   );
@@ -658,10 +717,11 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
     (_, kind) => {
       for (const [name, d] of DIAGONALS) {
         const { maze } = layout(kind, d);
-        const begin = arena({ maze, player: P });
-        // The shot is back next to the player after 2K + 2 ticks, and enters its footprint on
-        // the next tick. On that tick the player holds a movement key and a fire key.
-        const hit = 2 * K + 3;
+        const begin = arena({ maze, player: P, rng: rngFor(MOST) });
+        // The shot bounces on two ticks and is back next to the player after 2K + 3 ticks, and
+        // enters its footprint on the next tick. On that tick the player holds a movement key
+        // and a fire key.
+        const hit = 2 * K + 4;
         const { states } = watch(begin, d, {
           limit: hit + 2,
           keys: (tick) =>
@@ -687,8 +747,8 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
   it.each(BOUNCING.map((l) => `${l}1`))("at %s", (skill) => {
     const d = DOWN_LEFT;
     const { maze } = layout(CORNER, d);
-    const begin = arena({ maze, player: P, skill });
-    const hit = 2 * K + 3;
+    const begin = arena({ maze, player: P, skill, rng: rngFor(MOST) });
+    const hit = 2 * K + 4;
     const { states } = watch(begin, d, { limit: hit + 1 });
     expect(states.length, "the shot stopped too early").toBe(hit);
     expect(states[hit - 2].lives).toBe(begin.lives);
@@ -698,16 +758,17 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
 
   it("does not hit a player out of play, and flies on through where it is", () => {
     // A room whose walls are its top row and left column. The shot goes down-right into the
-    // corner, comes back up-left through the player's place and, with N = 1, stops at the
-    // opposite corner. The player is out of play from the tick after it fired.
+    // corner, bounces there on two ticks, comes back up-left through the player's place and,
+    // with N = 2, stops at the opposite corner. The player is out of play from the tick after
+    // it fired.
     const room = createGrid(40, 40, ({ x, y }) =>
       x === 0 || y === 0 ? "wall" : "open",
     );
     const at = { x: 10, y: 10 };
     const start = spawnFor(at, DOWN_RIGHT);
-    const expected = model(room, start, DOWN_RIGHT, 1);
+    const expected = model(room, start, DOWN_RIGHT, 2);
     expect(expected[expected.length - 1]).toEqual({ x: 1, y: 1, dir: UP_LEFT });
-    const begin = arena({ maze: room, player: at, rng: rngFor(1) });
+    const begin = arena({ maze: room, player: at, rng: rngFor(2) });
     const watched = watch(begin, DOWN_RIGHT, {
       change: (s, tick) => (tick === 1 ? { ...s, respawn: 200 } : s),
     });

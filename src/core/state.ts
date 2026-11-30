@@ -83,8 +83,8 @@ export interface Motion {
   readonly ghosts: readonly (Slide | undefined)[];
   /** How many of the shots, from the first, moved on this tick; the rest were fired on it. */
   readonly movedShots: number;
-  /** For each of those, whether it bounced instead, staying where it was (2.5). */
-  readonly bouncedShots: readonly boolean[];
+  /** For each of those, the cells it moved by: none after a bounce on its first step (2.5). */
+  readonly shotSteps: readonly Point[];
   readonly movedSnipeShots: number;
 }
 
@@ -162,7 +162,7 @@ export function createGame(seed: number, skill = DEFAULT_SKILL): GameState {
       snipes: [],
       ghosts: [],
       movedShots: 0,
-      bouncedShots: [],
+      shotSteps: [],
       movedSnipeShots: 0,
     },
   };
@@ -202,14 +202,17 @@ export function step(state: GameState, input: InputState): GameState {
     ...state.ghosts.map(ghostBox),
   ];
   const player = state.respawn === 0 ? [playerBox(state.player)] : [];
-  // Each of the player's shots flies on its own, so that a shot that bounced, the only kind
-  // that turns, is known and drawn in place (3).
+  // Each of the player's shots flies on its own, so that how far one moved is known for
+  // drawing it (3): a bounce leaves it in place or at its first step's position (2.5).
   const flights = state.shots.map((s) => {
     const { shots, hits } = moveShots(maze, [s], targets, player);
     return {
       shots,
       hits,
-      turned: shots.map((t) => t.dx !== s.dx || t.dy !== s.dy),
+      steps: shots.map((t) => ({
+        x: shortWay(t.x - s.x, maze.width),
+        y: shortWay(t.y - s.y, maze.height),
+      })),
     };
   });
   const flying = {
@@ -346,7 +349,7 @@ export function step(state: GameState, input: InputState): GameState {
     snipes: snipes.map((s, i) => slide(spawned.snipes[i], s, slides[i])),
     ghosts: stepped.ghosts.map((g, i) => slide(unstepped[i], g, ghostSlid[i])),
     movedShots: flying.shots.length,
-    bouncedShots: flights.flatMap((f) => f.turned),
+    shotSteps: flights.flatMap((f) => f.steps),
     movedSnipeShots: enemy.shots.length,
   };
   const bonus = cleared ? levelBonus(life.lives, ticks) : 0;
@@ -392,6 +395,12 @@ function halves(snipe: Snipe): Box[] {
     width,
     height: SNIPE_H,
   }));
+}
+
+// A distance of at most one cell along an axis that wraps after `size`, taken the short way
+// (2.1).
+function shortWay(d: number, size: number): number {
+  return d > 1 ? d - size : d < -1 ? d + size : d;
 }
 
 // Spec 3: the slide of a player, snipe or ghost that was at `before` and is at `after` at the
