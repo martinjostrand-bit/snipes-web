@@ -370,7 +370,12 @@ function modelTick(
         if (k === 0) note("2 blocked");
       }
     }
-    if (!moved) note("2 all blocked");
+    // Spec 2.4 (v0.25, WP 16c): with all 8 blocked it turns after the eighth try too, so it
+    // ends with the direction it started trying from.
+    if (!moved) {
+      dir = first;
+      note("2 all blocked");
+    }
     const to = moved
       ? wrapped(maze, { x: from.x + dir[0], y: from.y + dir[1] })
       : from;

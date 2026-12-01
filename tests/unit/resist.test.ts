@@ -21,6 +21,9 @@ import { playOn as step } from "../play-on";
 //   one of them hit it gives its 100 points (2.7). A snipe's shot still kills snipes and
 //   ghosts at W to Z, with no points.
 //
+// Spec 2.5 (v0.25, WP 16c): shots step 3 cells every 5 ticks, so a shot from FROM_LEFT reaches
+// H, 19 steps on, on its 32nd tick; the tests run 50.
+//
 // Hives are copies of a new game's hive whose wait for the next spawn never runs out. Each
 // game keeps a second hive far from everything, so that the level is not cleared and no level
 // bonus is added. Snipes and ghosts are copies of ones that have just appeared, as in the
@@ -239,7 +242,7 @@ describe("2.5 Bullets / 2.6 Skill level: hives resist snipe shots only at W to Z
         hives: [{ ...H, hits: 5 }],
         snipeShots: [shot(FROM_LEFT, RIGHT)],
       });
-      const after = run(begin, 30);
+      const after = run(begin, 50);
       expect(hiveAt(after, H)?.hits).toBe(resists ? 5 : 6);
       // The shot hit the hive and is gone, at every letter.
       expect(after.snipeShots).toEqual([]);
@@ -260,7 +263,8 @@ describe("2.5 Bullets / 2.6 Skill level: hives resist snipe shots only at W to Z
         hives: [{ ...H, hits: HITS - 1 }],
         snipeShots: shots,
       });
-      const after = run(begin, 80);
+      // The last shot reaches the hive after 52 steps, on tick 87 (2.5, v0.25).
+      const after = run(begin, 120);
       expect(hiveAt(after, H)?.hits).toBe(HITS - 1);
       expect(after.hives).toHaveLength(2);
       // Every shot hit the hive and is gone.
@@ -278,7 +282,7 @@ describe("2.5 Bullets / 2.6 Skill level: hives resist snipe shots only at W to Z
         hives: [{ ...H, hits: HITS - 1 }],
         snipeShots: [shot(FROM_LEFT, RIGHT)],
       });
-      const after = run(begin, 30);
+      const after = run(begin, 50);
       expect(hiveAt(after, H)).toBeUndefined();
       expect(after.hives).toHaveLength(1);
       expect(after.score).toBe(0);
@@ -335,7 +339,7 @@ describe("2.3 Hives / 2.7 Scoring: the player's shots still damage resisting hiv
           hives: [{ ...H, hits: 5 }],
           shots: [shot(FROM_LEFT, RIGHT)],
         }),
-        30,
+        50,
       );
       expect(hiveAt(once, H)?.hits).toBe(6);
       expect(once.shots).toEqual([]);
@@ -345,7 +349,7 @@ describe("2.3 Hives / 2.7 Scoring: the player's shots still damage resisting hiv
           hives: [{ ...H, hits: HITS - 1 }],
           shots: [shot(FROM_LEFT, RIGHT)],
         }),
-        30,
+        50,
       );
       expect(hiveAt(last, H)).toBeUndefined();
       expect(last.score).toBe(HIVE_POINTS);

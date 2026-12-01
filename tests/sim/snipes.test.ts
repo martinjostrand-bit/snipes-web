@@ -21,7 +21,14 @@ import {
 //   in the corner-gap test for a snipe (2.4, spec v0.11).
 // - In whole games, every tick: no cell covered by a snipe or a snipe's shot is a wall, no
 //   snipe covers a hive, the enemies stay within the digit's maximum, and every snipe shot
-//   either moved one cell along its line or has just been fired by a snipe (6.2).
+//   either has just been fired by a snipe, appearing just outside its footprint in its
+//   direction or one-eighth of a turn from it, or steps on the 2.5 cycle: one cell along its
+//   line on ticks 1, 3, 5, 6, 8, 10, 11, ... after it appeared, and not at all on the others
+//   (6.2, v0.25).
+// - Spec 2.4 (v0.25, WP 16c): the model fires by rules 1 to 3 of Firing, a snipe with all 8
+//   directions blocked ends with the direction it started trying from, and only a diagonal
+//   step kept on the keep chance is followed by 13 ticks. A snipe's shot may hold more than
+//   `{ x, y, dx, dy }` (its place in its step cycle); the tests compare only these four.
 //
 // 2.4 does not fix the order of the list a random direction is taken from, only that it is
 // fixed, so the tests learn it from the game first. Ghosts come with WP 15, so whole games use
@@ -93,6 +100,42 @@ function dirOf(s: { readonly dx: number; readonly dy: number }): Dir {
 
 function diagonal([dx, dy]: Dir): boolean {
   return dx !== 0 && dy !== 0;
+}
+
+// Spec 2.5 (v0.25): whether a shot steps on the t-th tick after the tick it appeared on: on
+// ticks 1, 3, 5, 6, 8, 10, 11, ..., 3 steps every 5 ticks.
+function stepsOn(t: number): boolean {
+  return t > 0 && [0, 1, 3].includes(t % 5);
+}
+
+function bare(s: Shot): Shot {
+  return { x: s.x, y: s.y, dx: s.dx, dy: s.dy };
+}
+
+// Spec 2.4 (v0.25): the firing direction F of a snipe going d with the direction P to the
+// player and the distances dx, dy to it, or undefined when there is none. Rule 1: F = d when
+// P = d, for a diagonal only when |(|dx| - |dy|)| < 4. Rules 2 and 3 apply only when P != d:
+// with Y <= 2, F is right when P and d both point right, left when both point left; otherwise,
+// with X <= 2, up when both point up, down when both point down.
+function firing(
+  d: Dir,
+  aim: { readonly d: Dir; readonly dx: number; readonly dy: number },
+): { F: Dir | undefined; rule: string } {
+  const p = aim.d;
+  if (same(p, d)) {
+    const ok =
+      !diagonal(d) || Math.abs(Math.abs(aim.dx) - Math.abs(aim.dy)) < 4;
+    return { F: ok ? d : undefined, rule: ok ? "rule 1" : "off the diagonal" };
+  }
+  const X = Math.floor(Math.abs(aim.dx) / 2);
+  const Y = Math.floor(Math.abs(aim.dy) / 2);
+  if (Y <= 2 && p[0] !== 0 && p[0] === d[0]) {
+    return { F: [p[0], 0], rule: "rule 2" };
+  }
+  if (X <= 2 && p[1] !== 0 && p[1] === d[1]) {
+    return { F: [0, p[1]], rule: "rule 3" };
+  }
+  return { F: undefined, rule: "no F" };
 }
 
 function mod(n: number, size: number): number {
@@ -288,6 +331,7 @@ function predict(
   const from = { x: snipe.x, y: snipe.y };
   let dir = dirOf(snipe);
   let moved = false;
+  let kept = false;
   const tried = (c: Dir): boolean => {
     if (hiveGap(maze, hives, from, c) && !kind.includes("hive gap")) {
       kind.push("hive gap");
@@ -297,6 +341,7 @@ function predict(
   if (draw() < KEEP) {
     if (tried(dir)) {
       moved = true;
+      kept = true;
       kind.push("kept");
     } else {
       kind.push("blocked");
@@ -319,36 +364,42 @@ function predict(
         break;
       }
     }
-    if (!moved) kind.push("stuck");
+    if (!moved) {
+      // WP 16c: it ends with the direction it started trying from.
+      dir = d;
+      kind.push("stuck");
+      if (diagonal(d)) kind.push("stuck diagonal");
+    }
   }
   const at = moved
     ? wrapped(maze, { x: from.x + dir[0], y: from.y + dir[1] })
     : from;
-  const wait = moved && diagonal(dir) ? DIAGONAL_WAIT : STRAIGHT_WAIT;
+  // WP 16c: 13 ticks only after a diagonal step kept on the keep chance (sub-step 1).
+  const wait = kept && diagonal(dir) ? DIAGONAL_WAIT : STRAIGHT_WAIT;
+  if (moved && !kept && diagonal(dir)) kind.push("turned diagonal");
   let shot: Shot | undefined;
   const aim = toward(maze, at, player);
-  const aligned =
-    same(aim.d, dir) &&
-    (!diagonal(dir) || Math.abs(Math.abs(aim.dx) - Math.abs(aim.dy)) < 4);
-  if (aligned) {
+  const { F, rule } = firing(dir, aim);
+  kind.push(rule);
+  if (F !== undefined) {
+    if (!same(F, dir)) kind.push(`${rule} sideways`);
     const s = Math.floor(
       (Math.abs(aim.dx) + Math.abs(aim.dy)) / 2 ** (accuracy + 1),
     );
     if (s > 10) {
       kind.push("too far");
     } else if (draw() < 1 / 2 ** (s + 1)) {
-      const start = shotStart(maze, at, dir);
+      const start = shotStart(maze, at, F);
       if (clear(maze, shotBox(start))) {
-        shot = { x: start.x, y: start.y, dx: dir[0], dy: dir[1] };
+        shot = { x: start.x, y: start.y, dx: F[0], dy: F[1] };
         kind.push("fired");
+        if (!same(F, dir)) kind.push("fired sideways");
       } else {
         kind.push("start on a wall");
       }
     } else {
       kind.push("held fire");
     }
-  } else if (same(aim.d, dir)) {
-    kind.push("off the diagonal");
   }
   return { at, dir, draws: n, shot, wait, kind };
 }
@@ -604,9 +655,10 @@ describe("2.4 Snipes: every step follows the rules, in rough grids with hives", 
           continue;
         }
         const want = a.shot === undefined ? [] : [a.shot];
-        if (JSON.stringify(after.snipeShots) !== JSON.stringify(want)) {
+        const gotShots = after.snipeShots.map(bare);
+        if (JSON.stringify(gotShots) !== JSON.stringify(want)) {
           problems.push(
-            `${what}: shots ${JSON.stringify(after.snipeShots)}, want ${JSON.stringify(want)}`,
+            `${what}: shots ${JSON.stringify(gotShots)}, want ${JSON.stringify(want)}`,
           );
           continue;
         }
@@ -642,12 +694,21 @@ describe("2.4 Snipes: every step follows the rules, in rough grids with hives", 
         "toward",
         "turned",
         "stuck",
+        "stuck diagonal",
+        "turned diagonal",
         "fired",
         "held fire",
         "too far",
         "start on a wall",
         "off the diagonal",
         "hive gap",
+        "rule 1",
+        "rule 2",
+        "rule 3",
+        "rule 2 sideways",
+        "rule 3 sideways",
+        "fired sideways",
+        "no F",
       ]) {
         expect(kinds.get(k) ?? 0, k).toBeGreaterThan(2);
       }
@@ -692,29 +753,46 @@ interface Watch {
   /** Snipe shots fired, and those that reached the player in play and disappeared. */
   fired: number;
   reachedPlayer: number;
+  /** Snipe shots fired one-eighth of a turn from the snipe's direction (2.4 rules 2, 3). */
+  firedSideways: number;
+  /** Ticks on which a snipe shot in flight stayed put, and on which one stepped (2.5). */
+  stayed: number;
+  stepped: number;
   readonly tick: (before: GameState, after: GameState, n: number) => void;
 }
 
-// Checks every tick of a game in `maze` whose digit allows `max` enemies.
+// Checks every tick of a game in `maze` whose digit allows `max` enemies. The game must start
+// with no snipe shots, so that the watch knows how long ago each one appeared.
 function watch(maze: Grid, max: number): Watch {
+  // The ticks since each snipe shot in flight appeared, in the order of `snipeShots`.
+  let ages: number[] = [];
   const w: Watch = {
     problems: [],
     fired: 0,
     reachedPlayer: 0,
+    firedSideways: 0,
+    stayed: 0,
+    stepped: 0,
     tick: (before, after, n) => {
       const report = (what: string): void => {
         if (w.problems.length < 20) w.problems.push(`tick ${n}: ${what}`);
       };
+      // Spec 2.7: no tick runs after the game is won or over; the state stays as it was.
+      if (before.cleared || before.gameOver) return;
       if (after.snipes.length > max) report(`${after.snipes.length} enemies`);
       const key = (p: Shot | Snipe): string => `${p.x},${p.y},${p.dx},${p.dy}`;
       const was = new Set(before.snipes.map(key));
-      // Where each snipe on the map now would put a shot fired in its direction.
-      const starts = new Set(
-        after.snipes.map((p) => {
-          const start = shotStart(maze, p, dirOf(p));
-          return `${start.x},${start.y},${p.dx},${p.dy}`;
-        }),
-      );
+      // Where each snipe on the map now would put a shot fired in its direction or
+      // one-eighth of a turn from it (6.2, v0.25), and whether that is sideways.
+      const starts = new Map<string, boolean>();
+      for (const p of after.snipes) {
+        for (const k of [0, 1, -1]) {
+          const F = rotate(dirOf(p), k);
+          const start = shotStart(maze, p, F);
+          const at = `${start.x},${start.y},${F[0]},${F[1]}`;
+          starts.set(at, (starts.get(at) ?? false) || k !== 0);
+        }
+      }
       for (const [i, s] of after.snipes.entries()) {
         const k = `snipe at ${s.x},${s.y}`;
         if (!inside(maze, s)) report(`${k} outside`);
@@ -737,18 +815,37 @@ function watch(maze: Grid, max: number): Watch {
           report(`${k} with sense ${String(s.turn)}`);
         }
       }
-      // Each shot in flight moved one cell along its line, or was fired this tick by a snipe
-      // from where that snipe now is, in its direction.
-      const old = new Set(before.snipeShots.map(key));
-      const moved = new Set<string>();
+      // Each shot in flight that was there before is where the 2.5 cycle puts it: one cell
+      // along its line if its step was due on this tick, else where it was. Any other shot
+      // was fired this tick by a snipe from where that snipe now is, in its direction or
+      // one-eighth of a turn from it.
+      if (before.snipeShots.length !== ages.length) {
+        report("the watch lost count of the shots");
+        return;
+      }
+      // Where each shot before would be now, if it is still there: its index and age.
+      const expected = new Map<string, { i: number; age: number }[]>();
+      before.snipeShots.forEach((s, i) => {
+        const age = ages[i] + 1;
+        const to = stepsOn(age)
+          ? wrapped(maze, { x: s.x + s.dx, y: s.y + s.dy })
+          : where(s);
+        const k = `${to.x},${to.y},${s.dx},${s.dy}`;
+        expected.set(k, [...(expected.get(k) ?? []), { i, age }]);
+      });
+      const kept = new Set<number>();
+      const next: number[] = [];
       for (const s of after.snipeShots) {
         const k = `snipe shot at ${s.x},${s.y} going ${s.dx},${s.dy}`;
         if (!inside(maze, s)) report(`${k} outside`);
         else if (!clear(maze, shotBox(s))) report(`${k} on a wall`);
-        const from = wrapped(maze, { x: s.x - s.dx, y: s.y - s.dy });
-        const came = `${from.x},${from.y},${s.dx},${s.dy}`;
-        if (old.has(came)) {
-          moved.add(came);
+        const flown = expected.get(key(s))?.shift();
+        if (flown !== undefined) {
+          const { i, age } = flown;
+          next.push(age);
+          kept.add(i);
+          if (stepsOn(age)) w.stepped++;
+          else w.stayed++;
           if (
             before.respawn === 0 &&
             overlaps(maze, shotBox(s), playerBox(before.player))
@@ -757,11 +854,18 @@ function watch(maze: Grid, max: number): Watch {
           }
           continue;
         }
-        if (!starts.has(key(s))) report(`${k} came from nowhere`);
-        else w.fired++;
+        next.push(0);
+        const sideways = starts.get(key(s));
+        if (sideways === undefined) {
+          report(`${k} came from nowhere, or is off the 2.5 cycle`);
+        } else {
+          w.fired++;
+          if (sideways) w.firedSideways++;
+        }
       }
-      for (const s of before.snipeShots) {
-        if (moved.has(key(s)) || before.respawn !== 0) continue;
+      ages = next;
+      for (const [i, s] of before.snipeShots.entries()) {
+        if (before.respawn !== 0 || kept.has(i)) continue;
         const next = { x: s.x + s.dx, y: s.y + s.dy };
         if (
           overlaps(maze, shotBox(s), playerBox(before.player)) ||
@@ -793,9 +897,13 @@ describe("6.2 Invariants: snipes and their shots every tick of a whole game (2.4
         for (const s of state.snipes) places.add(`${s.x},${s.y}`);
       }
       expect(checks.problems).toEqual([]);
-      // Guards: the snipes went places and fired.
+      // Guards: the snipes went places and fired, also one-eighth of a turn from their
+      // direction (2.4 rules 2 and 3), and shots in flight both stepped and stayed put (2.5).
       expect(places.size).toBeGreaterThan(100);
       expect(checks.fired).toBeGreaterThan(0);
+      expect(checks.firedSideways).toBeGreaterThan(0);
+      expect(checks.stepped).toBeGreaterThan(0);
+      expect(checks.stayed).toBeGreaterThan(0);
     },
     SLOW,
   );

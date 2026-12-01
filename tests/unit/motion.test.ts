@@ -28,12 +28,12 @@ import * as view from "../../src/render/view";
 //   their current cell, arriving when their next step is due. A step on tick T from A to B is
 //   drawn at A + (B - A) * min(1, (k - T + alpha) / D) on tick k >= T, where D is the ticks
 //   from that step until the next is due: 3 for the player, 2 with Space held at that step
-//   (2.2); 10 for a snipe's straight step and 13 for a diagonal one (2.4). So it is drawn at
-//   A just as it steps, reaches B just as its next step is due, and stays at B while it does
-//   not step again.
-// - Shots, which move every tick, slide between their last two positions by the fraction of
-//   the tick that has passed: a shot that moved from A to B on tick k is drawn at
-//   A + (B - A) * alpha. A shot fired on tick k has only one position yet, and is drawn there.
+//   (2.2); for a snipe 13 after a diagonal step kept on the keep chance (sub-step 1) and 10
+//   after any other step (2.4, v0.25). So it is drawn at A just as it steps, reaches B just as
+//   its next step is due, and stays at B while it does not step again.
+// - Shots slide the same way (spec 3 and 2.5, v0.25; WP 16c): a shot steps on ticks 1, 3, 5,
+//   6, 8, 10, 11, ... after the tick it appears, so D is 2, 2 or 1 ticks. A shot fired on a
+//   tick has only one position yet, and is drawn there until its first step.
 // - A move across a maze edge slides the short way: B - A is one cell, never most of the maze.
 // - Nothing slides into the game: at the start, a new snipe and a respawned player are drawn
 //   in place until they step.
@@ -64,7 +64,8 @@ function drawn(state: GameState, alpha: number): Drawn {
 const STEP_TICKS = 3; // ticks from a step of the player to its next (2.2)
 const FAST_STEP_TICKS = 2; // the same with Space held at the step (2.2)
 const STRAIGHT_TICKS = 10; // ticks from a snipe's straight step to its next (2.4)
-const DIAGONAL_TICKS = 13; // ticks from a snipe's diagonal step to its next (2.4)
+const DIAGONAL_TICKS = 13; // ticks from a snipe's diagonal step kept on course to its next (2.4)
+const KEEP = 3 / 4; // a snipe's keep chance (2.4)
 const SIGHT = 80 / 2 - 4 / 2; // view columns left of the player's footprint (3)
 const SIGHT_ROWS = 44 / 2 - 4 / 2; // view rows above it (3)
 const PATIENCE = 60 * 60; // a minute of ticks, the longest a test waits for something
@@ -225,49 +226,107 @@ function playerModel(
   });
 }
 
+// Spec 2.4 (v0.25): whether the step snipe `index` took on tick k was a diagonal step kept on
+// the keep chance (sub-step 1), for a game in which it is the only one to draw: the tick's
+// first draw kept it on course, and it went its old way.
+function keptDiagonal(
+  states: readonly GameState[],
+  index: number,
+  k: number,
+): boolean {
+  const [before, after] = [
+    states[k - 1].snipes[index],
+    states[k].snipes[index],
+  ];
+  const [value] = nextFloat(states[k - 1].rng);
+  return (
+    before.dx !== 0 &&
+    before.dy !== 0 &&
+    after.dx === before.dx &&
+    after.dy === before.dy &&
+    value < KEEP
+  );
+}
+
 // Where the model draws snipe `index` (by its place in `state.snipes`) on every tick from
-// the one it appears on; undefined before.
+// the one it appears on; undefined before. With `rule`, each slide lasts as 2.4 says: 13
+// ticks after a diagonal step kept on course, 10 after any other, which needs the snipe to be
+// the only one that draws. Without it, each slide lasts until the snipe's next step in
+// `states` (spec 3: it arrives when its next step is due), and a slide with no next step in
+// `states` is not checked.
 function snipeModel(
   states: readonly GameState[],
   index: number,
+  rule = true,
 ): ((alpha: number) => Point | undefined)[] {
   const { maze } = states[0];
+  const moves: number[] = [];
+  for (let k = 1; k < states.length; k++) {
+    const [a, b] = [states[k - 1].snipes[index], states[k].snipes[index]];
+    if (a !== undefined && b !== undefined && distance(maze, a, b) > 0) {
+      moves.push(k);
+    }
+  }
   let slide: Slide | undefined;
   return states.map((state, k) => {
     const snipe = state.snipes[index];
     if (snipe === undefined) return () => undefined;
     const before = k > 0 ? states[k - 1].snipes[index] : undefined;
     if (before !== undefined && distance(maze, before, snipe) > 0) {
-      const diagonal =
-        apart(before.x, snipe.x, maze.width) !== 0 &&
-        apart(before.y, snipe.y, maze.height) !== 0;
+      const next = moves.find((t) => t > k);
       slide = {
         from: where(before),
         to: where(snipe),
         tick: k,
-        ticks: diagonal ? DIAGONAL_TICKS : STRAIGHT_TICKS,
+        ticks: rule
+          ? keptDiagonal(states, index, k)
+            ? DIAGONAL_TICKS
+            : STRAIGHT_TICKS
+          : next === undefined
+            ? -1
+            : next - k,
       };
     }
     const current = slide;
     if (current === undefined) return () => where(snipe);
+    if (current.ticks < 0) return () => undefined;
     return (alpha) => slideAt(maze, current, k, alpha);
   });
 }
 
+// Spec 2.5 (v0.25): whether a shot steps on the t-th tick after the tick it appears.
+function stepsOn(t: number): boolean {
+  return t > 0 && [0, 1, 3].includes(t % 5);
+}
+
 // Where the model draws the only shot in `list` on every tick that has exactly one there,
-// starting with a tick on which a new shot appeared in an empty list.
+// starting with a tick on which a new shot appeared in an empty list. It is drawn in place on
+// the tick it appears; from its last step (on the 2.5 cycle) it slides from where it was then
+// to where it is, arriving when its next step is due.
 function shotModel(
   states: readonly GameState[],
   list: "shots" | "snipeShots",
 ): ((alpha: number) => Point | undefined)[] {
   const { maze } = states[0];
+  let appeared = -1;
   return states.map((state, k) => {
+    if (state[list].length !== 1) {
+      appeared = -1;
+      return () => undefined;
+    }
     const shot = state[list][0];
-    if (state[list].length !== 1) return () => undefined;
     const before = k > 0 ? states[k - 1][list] : [];
-    if (before.length === 0) return () => where(shot);
-    const from = where(before[0]);
-    return (alpha) => between(maze, from, where(shot), alpha);
+    if (before.length === 0) appeared = k;
+    if (appeared < 0) return () => undefined;
+    const age = k - appeared;
+    if (age === 0) return () => where(shot);
+    let last = age;
+    while (!stepsOn(last)) last--;
+    let next = age + 1;
+    while (!stepsOn(next)) next++;
+    const from = where(states[appeared + last - 1][list][0]);
+    return (alpha) =>
+      between(maze, from, where(shot), (age - last + alpha) / (next - last));
   });
 }
 
@@ -353,16 +412,20 @@ function firstSnipe(
   return { states };
 }
 
-// The snipe's steps in `states`: [tick, diagonal] for each tick it moved.
-function snipeSteps(states: readonly GameState[]): [number, boolean][] {
+// The snipe's steps in `states`: [tick, diagonal, kept] for each tick it moved, where `kept`
+// says it was a diagonal step kept on the keep chance (2.4, v0.25).
+function snipeSteps(
+  states: readonly GameState[],
+): [number, boolean, boolean][] {
   const { maze } = states[0];
-  const result: [number, boolean][] = [];
+  const result: [number, boolean, boolean][] = [];
   for (let k = 1; k < states.length; k++) {
     const [a, b] = [states[k - 1].snipes[0], states[k].snipes[0]];
     if (distance(maze, a, b) > 0) {
       result.push([
         k,
         apart(a.x, b.x, maze.width) !== 0 && apart(a.y, b.y, maze.height) !== 0,
+        keptDiagonal(states, 0, k),
       ]);
     }
   }
@@ -725,9 +788,11 @@ describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding 
     return { states, died: 1, ticks: fast ? FAST_STEP_TICKS : STEP_TICKS };
   }
 
-  // The player steps right on tick 1, and a snipe's shot flying left hits it on tick 2: the
+  // The player steps right on tick 1, and a snipe's shot flying left hits it on tick 3: the
   // shot moves first in a tick (2.4), from columns 20..21 to 19..20 on tick 1, before the
-  // player's step, and into its footprint at 18..19 on tick 2.
+  // player's step, and into its footprint at 18..19 with its next step, on tick 3 (2.5,
+  // v0.25: a shot steps on ticks 1, 3, 5, 6, ... after it appears; one put into a state by
+  // hand counts as one that appeared on the tick before).
   function diesAfterItsStep(): Death {
     const shot: GameState["snipeShots"][number] = {
       x: 20,
@@ -736,8 +801,8 @@ describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding 
       dy: 0,
     };
     const start = { ...game(open), snipeShots: [shot] };
-    const states = run(start, [RIGHT, NO_INPUT]);
-    return { states, died: 2, ticks: STEP_TICKS };
+    const states = run(start, [RIGHT, NO_INPUT, NO_INPUT]);
+    return { states, died: 3, ticks: STEP_TICKS };
   }
 
   const deaths: [name: string, death: () => Death][] = [
@@ -746,7 +811,7 @@ describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding 
       "on the tick it steps with Space held, touching a snipe",
       () => diesOnItsStep(true),
     ],
-    ["one tick after its step, hit by a snipe's shot", diesAfterItsStep],
+    ["two ticks after its step, hit by a snipe's shot", diesAfterItsStep],
   ];
 
   // Steps on with no key held from the death until the player is back in play.
@@ -853,10 +918,15 @@ describe("3 Presentation: Motion — snipes slide between cells", () => {
     expect(distance(room, drawn(next, 0).snipes[0], snipe)).toBeLessThan(EXACT);
   });
 
-  it("slides evenly over the 10 ticks after a straight step and the 13 after a diagonal one", () => {
-    const found = findSnipes(room, hive, 110, ({ states }) => {
+  // Spec 2.4 (v0.25, WP 16c): 13 ticks only after a diagonal step kept on the keep chance.
+  it("slides evenly over the 13 ticks after a diagonal step kept on course and the 10 after any other", () => {
+    const found = findSnipes(room, hive, 200, ({ states }) => {
       const steps = snipeSteps(states);
-      return steps.some(([, d]) => d) && steps.some(([, d]) => !d);
+      return (
+        steps.some(([, d, kept]) => d && kept) &&
+        steps.some(([, d, kept]) => d && !kept) &&
+        steps.some(([, d]) => !d)
+      );
     });
     const { states } = found;
     expect(
@@ -865,14 +935,16 @@ describe("3 Presentation: Motion — snipes slide between cells", () => {
   });
 
   it.each([
-    ["straight", false, STRAIGHT_TICKS],
-    ["diagonal", true, DIAGONAL_TICKS],
+    ["straight", false, false, STRAIGHT_TICKS],
+    ["diagonal kept on course", true, true, DIAGONAL_TICKS],
+    ["diagonal taken in sub-step 2", true, false, STRAIGHT_TICKS],
   ] as const)(
     "after a %s step, is drawn halfway between its cells halfway to its next step",
-    (_name, diagonal, ticks) => {
+    (_name, diagonal, kept, ticks) => {
       const later = (s: Snipes) =>
         snipeSteps(s.states).find(
-          ([t, d]) => d === diagonal && t + ticks < s.states.length,
+          ([t, d, k]) =>
+            d === diagonal && k === kept && t + ticks < s.states.length,
         );
       const found = findSnipes(room, hive, 110, (s) => later(s) !== undefined);
       const { states } = found;
@@ -931,7 +1003,11 @@ describe("3 Presentation: Motion — snipes slide between cells", () => {
       const last = states[states.length - 1];
       // The test's own check that there are snipes to check.
       expect(last.snipes.length).toBeGreaterThan(1);
-      const models = last.snipes.map((_, index) => snipeModel(states, index));
+      // Several snipes draw in a tick, so each slide is checked to last until that snipe's
+      // next step.
+      const models = last.snipes.map((_, index) =>
+        snipeModel(states, index, false),
+      );
       const problems: string[] = [];
       states.forEach((state, k) => {
         for (const alpha of [0, 0.5]) {
@@ -956,27 +1032,46 @@ describe("3 Presentation: Motion — snipes slide between cells", () => {
   );
 });
 
-describe("3 Presentation: Motion — shots slide between their last two positions", () => {
+// Spec 3 and 2.5 (v0.25, WP 16c): a shot steps on ticks 1, 3, 5, 6, 8, 10, 11, ... after it
+// appears, and slides from the cell of its last step to its current cell, arriving when its
+// next step is due.
+describe("3 Presentation: Motion — shots slide between steps, arriving when the next is due", () => {
   const open = field(40, 30);
 
-  it("a new shot is drawn where it appears, then slides by the fraction of the tick", () => {
-    // Fired right on tick 1 from the start at 14,10: it appears at 18,11 (2.10) and moves on
-    // the next tick.
+  it("a new shot is drawn where it appears, then slides evenly until each next step is due", () => {
+    // Fired right on tick 1 from the start at 14,10: it appears at 18,11 (2.10) and steps on
+    // ticks 2, 4, 6, 7, 9, ... (1, 3, 5, 6, 8, ... after it appears).
     const states = run(game(open), [
       hold(0, 0, false, 1, 0),
-      ...times(3, NO_INPUT),
+      ...times(8, NO_INPUT),
     ]);
     expect(states[1].shots.map(where)).toEqual([{ x: 18, y: 11 }]);
     expect(states[2].shots.map(where)).toEqual([{ x: 19, y: 11 }]);
+    expect(states[3].shots.map(where)).toEqual([{ x: 19, y: 11 }]);
+    expect(states[4].shots.map(where)).toEqual([{ x: 20, y: 11 }]);
+    expect(states[6].shots.map(where)).toEqual([{ x: 21, y: 11 }]);
+    expect(states[7].shots.map(where)).toEqual([{ x: 22, y: 11 }]);
     const cases: [tick: number, alpha: number, x: number][] = [
       [1, 0, 18],
       [1, 0.5, 18],
       [1, 0.96875, 18],
+      // The step on tick 2 from 18 to 19 slides over the 2 ticks until the next is due.
       [2, 0, 18],
-      [2, 0.25, 18.25],
-      [2, 0.75, 18.75],
-      [3, 0, 19],
-      [3, 0.5, 19.5],
+      [2, 0.5, 18.25],
+      [3, 0, 18.5],
+      [3, 0.5, 18.75],
+      // The step on tick 4 to 20, over 2 ticks.
+      [4, 0, 19],
+      [4, 0.25, 19.125],
+      [5, 0.5, 19.75],
+      // The step on tick 6 to 21, over 1 tick.
+      [6, 0, 20],
+      [6, 0.5, 20.5],
+      [6, 0.96875, 20.96875],
+      // The step on tick 7 to 22, over 2 ticks.
+      [7, 0, 21],
+      [7, 0.5, 21.25],
+      [8, 0.5, 21.75],
     ];
     for (const [tick, alpha, x] of cases) {
       const p = drawn(states[tick], alpha).shots[0];
@@ -1012,7 +1107,7 @@ describe("3 Presentation: Motion — shots slide between their last two position
     },
   );
 
-  it("a snipe's shot is drawn where it appears, then slides by the fraction of the tick", () => {
+  it("a snipe's shot is drawn where it appears, then slides evenly until each next step is due", () => {
     // A hive in the player's rows, so that a snipe it spawns may soon fire along them.
     const room = field(64, 48);
     let found: GameState[] | undefined;
@@ -1022,7 +1117,7 @@ describe("3 Presentation: Motion — shots slide between their last two position
       const { states } = snipes;
       const first = states.findIndex((s) => s.snipeShots.length === 1);
       if (first < 1 || states[first - 1].snipeShots.length !== 0) continue;
-      // While it is the only one, it is the same shot, one cell further on each tick.
+      // While it is the only one, it is the same shot, at most one cell further on each tick.
       let last = first;
       while (
         last + 1 < states.length &&
@@ -1031,11 +1126,11 @@ describe("3 Presentation: Motion — shots slide between their last two position
           room,
           states[last + 1].snipeShots[0],
           states[last].snipeShots[0],
-        ) === 1
+        ) <= 1
       ) {
         last++;
       }
-      if (last - first >= 3) found = states.slice(first - 1, last + 1);
+      if (last - first >= 6) found = states.slice(first - 1, last + 1);
     }
     expect(found).toBeDefined();
     const states = found ?? [];

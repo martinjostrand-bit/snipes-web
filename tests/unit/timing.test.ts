@@ -25,7 +25,11 @@ import { playOn as step } from "../play-on";
 //   after a step it waits 2 more ticks, or 1 if Space was held at that step. So it steps every
 //   3 ticks (20 cells/s), or every 2 with Space (30 cells/s). The wait runs on whether or not a
 //   key is held, and staying put does not use up a step (2.2).
-// - A shot moves one cell per tick (60 cells/s) (2.5).
+// - A shot steps one cell on ticks 1, 3, 5, 6, 8, 10, 11, ... after the tick it appears: 3
+//   steps every 5 ticks, 36 cells/s, and it stays put on the ticks between (2.5, v0.25; WP 16c
+//   changed this from one cell per tick). `moveShots` is only called here on shots put
+//   together by hand, which count as shots that appeared on the tick before, so it moves each
+//   of them by one step.
 // - A shot fires on any tick a fire key is held and at least 13 ticks have passed since the
 //   last shot; tapping cannot fire faster. A shot whose start position is a wall is not fired
 //   and uses no time. No shot is fired while Space is held, but the 13 ticks run on (2.2, 2.5).
@@ -96,6 +100,21 @@ function script(ticks: string, keys: Record<string, InputState>): InputState[] {
     if (held === undefined) throw new Error(`No keys for '${c}'`);
     return held;
   });
+}
+
+// Spec 2.5 (v0.25): whether a shot steps on the t-th tick after the tick it appears, and the
+// steps it has taken by then.
+function stepsOn(t: number): boolean {
+  return t > 0 && [0, 1, 3].includes(t % 5);
+}
+
+function stepsBy(t: number): number {
+  return 3 * Math.floor(t / 5) + [0, 1, 1, 2, 2][t % 5];
+}
+
+// The tick after it appears on which a shot takes its k-th step (k >= 1).
+function tickOfStep(k: number): number {
+  return 5 * Math.floor((k - 1) / 3) + [1, 3, 5][(k - 1) % 3];
 }
 
 // first, first + gap, first + 2 * gap, … up to and including `last`.
@@ -321,15 +340,15 @@ describe("4.3 Game loop: 60 ticks per second", () => {
     expect(end.shots).toHaveLength(5);
   });
 
-  it("in one second, a shot flies 60 cells", () => {
-    // Fired on one tick, then flying for a whole second: 60 more ticks.
+  it("in one second, a shot flies 36 cells", () => {
+    // Fired on one tick, then flying for a whole second: 60 more ticks (2.5, v0.25).
     const start = lone();
     const fired = step(start, fire(0, 1));
     expect(fired.shots).toHaveLength(1);
     const flown = advance(fired, NO_INPUT, 0, 1005).state;
     expect(flown.shots).toHaveLength(1);
     expect(flown.shots[0].x).toBe(fired.shots[0].x);
-    expect(flown.shots[0].y).toBe(fired.shots[0].y + 60);
+    expect(flown.shots[0].y).toBe(fired.shots[0].y + 36);
   });
 });
 
@@ -514,9 +533,9 @@ describe("2.2 Player: staying put does not use up a step", () => {
   );
 });
 
-describe("2.5 Bullets: one cell per tick", () => {
+describe("2.5 Bullets: 3 steps of one cell every 5 ticks (36 cells/s)", () => {
   it.each(DIRECTIONS)(
-    "fired %s, it moves exactly one cell along its line every tick",
+    "fired %s, it moves exactly one cell along its line on ticks 1, 3, 5, 6, 8, 10, 11, … after it appears, and not between",
     (_name, dx, dy) => {
       const states = run(place(field, centre), [
         fire(dx, dy),
@@ -534,7 +553,7 @@ describe("2.5 Bullets: one cell per tick", () => {
             y: delta(before.y, after.y, field.height),
           },
           `tick ${i + 1}`,
-        ).toEqual({ x: dx, y: dy });
+        ).toEqual(stepsOn(i) ? { x: dx, y: dy } : { x: 0, y: 0 });
       }
     },
   );
@@ -547,21 +566,24 @@ describe("2.5 Bullets: one cell per tick", () => {
   const start = { x: 6, y: 4 };
 
   it.each(DIRECTIONS)(
-    "fired %s in a block, it stands on every position up to the wall, one per tick, then disappears",
+    "fired %s in a block, it stands on every position up to the wall, one per step, then disappears",
     (_name, dx, dy) => {
       const path = flightPath(block, spawnFor(start, dx, dy), dx, dy);
       expect(path.length).toBeGreaterThan(1);
+      // Its step into the wall is its path.length-th, on that step's tick after it appears.
+      const gone = tickOfStep(path.length);
       const states = run(place(block, start), [
         fire(dx, dy),
-        ...repeat(NO_INPUT, path.length + 5),
+        ...repeat(NO_INPUT, gone + 5),
       ]);
-      path.forEach((p, i) => {
+      // states[i] is i ticks after the tick it appeared on.
+      for (let i = 0; i < gone; i++) {
         expect(
           states[i].shots.map((s) => ({ x: s.x, y: s.y })),
           `tick ${i + 1}`,
-        ).toEqual([p]);
-      });
-      for (let i = path.length; i < states.length; i++) {
+        ).toEqual([path[stepsBy(i)]]);
+      }
+      for (let i = gone; i < states.length; i++) {
         expect(states[i].shots, `tick ${i + 1}`).toEqual([]);
       }
     },
@@ -597,7 +619,8 @@ describe("2.5 Bullets: one cell per tick", () => {
     "moveShots moves a shot flying %s up to a wall one cell at a time",
     (_name, dx, dy) => {
       for (const gap of [0, 1, 2, 5]) {
-        // A wall line `gap` open steps beyond the shot.
+        // A wall line `gap` open steps beyond `from`. WP 16c: each shot is put together by
+        // hand, so moveShots moves it by one step; one is put at each place on the way.
         const from = { x: 20, y: 20 };
         const maze = createGrid(64, 64, ({ x, y }) =>
           (dx !== 0 &&
@@ -606,16 +629,19 @@ describe("2.5 Bullets: one cell per tick", () => {
             ? "wall"
             : "open",
         );
-        let shots: readonly Shot[] = [{ ...from, dx, dy }];
-        for (let tick = 1; tick <= gap; tick++) {
-          shots = moveShots(maze, shots, []).shots;
-          expect(shots, `gap ${gap}, tick ${tick}`).toHaveLength(1);
-          expect(shots[0]).toMatchObject({
-            x: from.x + tick * dx,
-            y: from.y + tick * dy,
-          });
+        for (let k = 0; k <= gap; k++) {
+          const shot: Shot = { x: from.x + k * dx, y: from.y + k * dy, dx, dy };
+          const shots = moveShots(maze, [shot], []).shots;
+          if (k === gap) {
+            expect(shots, `gap ${gap}, from step ${k}`).toEqual([]);
+          } else {
+            expect(shots, `gap ${gap}, from step ${k}`).toHaveLength(1);
+            expect(shots[0]).toMatchObject({
+              x: from.x + (k + 1) * dx,
+              y: from.y + (k + 1) * dy,
+            });
+          }
         }
-        expect(moveShots(maze, shots, []).shots, `gap ${gap}`).toEqual([]);
       }
     },
   );
@@ -635,14 +661,26 @@ describe("2.5 Bullets: one cell per tick", () => {
           width: 2,
           height: 2,
         };
-        let shots: readonly Shot[] = [{ ...from, dx, dy }];
-        for (let tick = 1; tick < k; tick++) {
-          const result = moveShots(room, shots, [target]);
-          expect(result.hits, `k ${k}, tick ${tick}`).toEqual([]);
-          shots = result.shots;
-          expect(shots, `k ${k}, tick ${tick}`).toHaveLength(1);
+        // WP 16c: each shot is put together by hand, so moveShots moves it by one step; one
+        // is put at each place on the way.
+        for (let j = 1; j < k; j++) {
+          const shot: Shot = {
+            x: from.x + (j - 1) * dx,
+            y: from.y + (j - 1) * dy,
+            dx,
+            dy,
+          };
+          const result = moveShots(room, [shot], [target]);
+          expect(result.hits, `k ${k}, step ${j}`).toEqual([]);
+          expect(result.shots, `k ${k}, step ${j}`).toHaveLength(1);
         }
-        const result = moveShots(room, shots, [target]);
+        const last: Shot = {
+          x: from.x + (k - 1) * dx,
+          y: from.y + (k - 1) * dy,
+          dx,
+          dy,
+        };
+        const result = moveShots(room, [last], [target]);
         expect(result.hits, `k ${k}`).toEqual([0]);
         expect(result.shots, `k ${k}`).toEqual([]);
       }
@@ -650,7 +688,7 @@ describe("2.5 Bullets: one cell per tick", () => {
   );
 
   it.each(DIRECTIONS)(
-    "fired %s, it covers 60 cells in 60 ticks, twice as far as the player with Space",
+    "fired %s, it covers 36 cells in 60 ticks, more than the player with Space",
     (_name, dx, dy) => {
       const start = place(field, centre);
       const states = run(start, [fire(dx, dy), ...repeat(NO_INPUT, 60)]);
@@ -666,7 +704,7 @@ describe("2.5 Bullets: one cell per tick", () => {
         return Math.max(Math.abs(end.x - centre.x), Math.abs(end.y - centre.y));
       };
 
-      expect(shotCells).toBe(60);
+      expect(shotCells).toBe(36);
       expect(runner(true)).toBe(30);
       expect(runner(false)).toBe(20);
       expect(shotCells).toBeGreaterThan(runner(true));
@@ -862,15 +900,15 @@ describe("2.2 Player / 2.5 Bullets: no shot is fired while Space is held", () =>
     expect(fireTicks(place(field, centre), log)).toEqual(shots);
   });
 
-  it("shots in flight fly on, one cell per tick, while Space is held", () => {
+  it("shots in flight fly on, on the 2.5 cycle, while Space is held", () => {
     const log = [fire(1, 1), ...repeat(input(-1, 0, 1, 1, true), 40)];
     const states = run(place(field, centre), log);
     const spawn = spawnFor(centre, 1, 1);
     states.forEach((state, i) => {
       expect(state.shots, `tick ${i + 1}`).toHaveLength(1);
       expect(state.shots[0]).toMatchObject({
-        x: spawn.x + i,
-        y: spawn.y + i,
+        x: spawn.x + stepsBy(i),
+        y: spawn.y + stepsBy(i),
       });
     });
   });

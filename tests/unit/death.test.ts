@@ -42,6 +42,11 @@ import { playOn as step } from "../play-on";
 //
 // Snipes are copies of one that has just appeared, as in the WP 10 tests, so a copy takes its
 // first step on the next tick; the PRNG is chosen so that each snipe does what a case needs.
+//
+// Spec 2.5 (v0.25, WP 16c): a shot steps on ticks 1, 3, 5, 6, 8, 10, 11, ... after it appears,
+// 3 steps every 5 ticks. A shot the tests put into a state is `{ x, y, dx, dy }` and nothing
+// else, so it counts as one that appeared on the tick before; the tests compare only these
+// four of a shot.
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
@@ -211,6 +216,21 @@ function shot(p: Point, [dx, dy]: Dir): Shot {
   return { x: p.x, y: p.y, dx, dy };
 }
 
+// A shot's position and direction, without anything else it holds.
+function bare(s: Shot): Shot {
+  return { x: s.x, y: s.y, dx: s.dx, dy: s.dy };
+}
+
+// Spec 2.5 (v0.25): the steps a shot has taken by the end of the t-th tick after it appears.
+function stepsBy(t: number): number {
+  return 3 * Math.floor(t / 5) + [0, 1, 1, 2, 2][t % 5];
+}
+
+// The tick after it appears on which a shot takes its k-th step (k >= 1).
+function tickOfStep(k: number): number {
+  return 5 * Math.floor((k - 1) / 3) + [1, 3, 5][(k - 1) % 3];
+}
+
 interface Setup {
   readonly maze: Grid;
   readonly player: Point;
@@ -269,20 +289,21 @@ function hold(fireX: Axis, fireY: Axis, moveX: Axis = 0, moveY: Axis = 0) {
   return { ...NO_INPUT, fireX, fireY, moveX, moveY };
 }
 
-// The player's shots in `after` that are not a shot of `before` moved on by one cell, that is,
-// the shots fired this tick.
+// The player's shots in `after` that are not a shot of `before` moved on by one cell or left
+// where it was (2.5: a shot does not step on every tick), that is, the shots fired this tick.
 function newShots(before: GameState, after: GameState): GameState["shots"] {
   const { maze } = after;
-  const moved = new Set(
-    before.shots.map(
-      (s) =>
-        `${mod(s.x + s.dx, maze.width)},${mod(s.y + s.dy, maze.height)},${s.dx},${s.dy}`,
-    ),
+  const flown = new Set(
+    before.shots.flatMap((s) => [
+      `${mod(s.x + s.dx, maze.width)},${mod(s.y + s.dy, maze.height)},${s.dx},${s.dy}`,
+      `${s.x},${s.y},${s.dx},${s.dy}`,
+    ]),
   );
-  return after.shots.filter((s) => !moved.has(`${s.x},${s.y},${s.dx},${s.dy}`));
+  return after.shots.filter((s) => !flown.has(`${s.x},${s.y},${s.dx},${s.dy}`));
 }
 
-// A shot from the left that enters the player's footprint on its second move.
+// A shot from the left that enters the player's footprint on its second move, on the third
+// tick (2.5).
 function shotFromLeft(player: Point): Shot {
   return shot({ x: player.x - 3, y: player.y + 1 }, RIGHT);
 }
@@ -359,7 +380,7 @@ describe("2.2 Player: a new game starts with the player in play and lives left",
 
 describe("2.2 Player / 2.4 Snipes: instant death on being hit by a snipe's shot (2.5, 2.10)", () => {
   // Each shot starts 12 cells back along its line from the player's middle, so whichever of
-  // the 8 directions it flies in, its 10th move takes it into the footprint.
+  // the 8 directions it flies in, its 10th move takes it into the footprint: on tick 16 (2.5).
   it.each(EIGHT)(
     "a shot flying %s kills the player on the tick it enters the footprint, and is gone",
     (_name, d) => {
@@ -370,7 +391,8 @@ describe("2.2 Player / 2.4 Snipes: instant death on being hit by a snipe's shot 
         snipeShots: [shot(start, d)],
       });
       const lives = state.lives;
-      for (let tick = 1; tick < 10; tick++) {
+      expect(tickOfStep(10)).toBe(16);
+      for (let tick = 1; tick < tickOfStep(10); tick++) {
         state = step(state, NO_INPUT);
         expect(state.lives, `tick ${tick}`).toBe(lives);
         expect(state.respawn, `tick ${tick}`).toBe(0);
@@ -386,7 +408,8 @@ describe("2.2 Player / 2.4 Snipes: instant death on being hit by a snipe's shot 
   it("is killed by a shot that a snipe fires at it, when the shot arrives", () => {
     // The snipe keeps going right, 7 columns from the player and one row off: the player is to
     // its right (2.4), D = 8 and s = 1 at letter A, and it fires. Its shot appears 3 cells left
-    // of the player, moves on the next tick and enters the footprint on the tick after.
+    // of the player, moves on the next tick and enters the footprint with its second step,
+    // two ticks later (2.5, WP 16c).
     let state = arena({
       maze: field,
       player: P,
@@ -395,9 +418,16 @@ describe("2.2 Player / 2.4 Snipes: instant death on being hit by a snipe's shot 
     });
     const lives = state.lives;
     state = step(state, NO_INPUT);
-    expect(state.snipeShots).toEqual([shot({ x: P.x - 3, y: P.y + 1 }, RIGHT)]);
+    expect(state.snipeShots.map(bare)).toEqual([
+      shot({ x: P.x - 3, y: P.y + 1 }, RIGHT),
+    ]);
     state = step(state, NO_INPUT);
     expect(state.lives).toBe(lives);
+    state = step(state, NO_INPUT);
+    expect(state.lives).toBe(lives);
+    expect(state.snipeShots.map(bare)).toEqual([
+      shot({ x: P.x - 2, y: P.y + 1 }, RIGHT),
+    ]);
     state = step(state, NO_INPUT);
     expect(state.lives).toBe(lives - 1);
     expect(state.respawn).toBeGreaterThan(0);
@@ -415,7 +445,9 @@ describe("2.2 Player / 2.4 Snipes: instant death on being hit by a snipe's shot 
     });
     const lives = state.lives;
     state = step(state, NO_INPUT);
-    expect(state.snipeShots).toEqual([shot({ x: P.x - 1, y: P.y + 1 }, RIGHT)]);
+    expect(state.snipeShots.map(bare)).toEqual([
+      shot({ x: P.x - 1, y: P.y + 1 }, RIGHT),
+    ]);
     expect(state.lives).toBe(lives);
     expect(state.respawn).toBe(0);
     state = step(state, NO_INPUT);
@@ -495,11 +527,11 @@ describe("2.2 Player / 2.4 Snipes: instant death on being hit by a snipe's shot 
         expect(state.lives, `tick ${tick}`).toBe(lives);
         expect(state.respawn, `tick ${tick}`).toBe(0);
       }
-      // The shot flew on past the player.
+      // The shot flew on past the player: 18 steps in 30 ticks (2.5, WP 16c).
       expect(state.snipeShots).toHaveLength(1);
       expect(where(state.snipeShots[0])).toEqual({
-        x: start.x + 30 * d[0],
-        y: start.y + 30 * d[1],
+        x: start.x + stepsBy(30) * d[0],
+        y: start.y + stepsBy(30) * d[1],
       });
     },
   );
@@ -522,13 +554,14 @@ describe("2.2 Player / 2.4 Snipes: instant death on being hit by a snipe's shot 
   });
 
   it("is not hurt by its own straight shot, even when it comes round the maze to it", () => {
-    // A lane 64 cells round: the shot fired right comes round to the player's left side.
+    // A lane 64 cells round: the shot fired right comes round to the player's left side, 58
+    // steps on, on tick 97 (2.5, WP 16c).
     const lane = grid(64, 8);
     const at = { x: 10, y: 2 };
     let state = arena({ maze: lane, player: at });
     const lives = state.lives;
     let cameRound = false;
-    for (let tick = 1; tick <= 80; tick++) {
+    for (let tick = 1; tick <= 120; tick++) {
       state = step(state, tick === 1 ? hold(1, 0) : NO_INPUT);
       expect(state.lives, `tick ${tick}`).toBe(lives);
       expect(state.respawn, `tick ${tick}`).toBe(0);
@@ -655,8 +688,9 @@ describe("2.2 Player: each death costs exactly one life", () => {
         shot({ x: P.x + 13, y: P.y + 1 }, LEFT),
       ],
     });
+    // Each enters the footprint with its 10th step, on tick 16 (2.5, WP 16c).
     const death = untilDeath(state, 20);
-    expect(death?.tick).toBe(10);
+    expect(death?.tick).toBe(tickOfStep(10));
     expect(death?.dead.lives).toBe(state.lives - 1);
     expect(death?.dead.respawn).toBeGreaterThan(0);
   });
@@ -742,7 +776,7 @@ describe("2.2 Player / 2.10 Sizes: comes back at a safe spot after a short delay
       { ...game, snipeShots: [shotFromLeft(game.player)] },
       5,
     );
-    expect(death?.tick).toBe(2);
+    expect(death?.tick).toBe(3);
     if (death === undefined) return;
     expect(death.dead.respawn).toBeGreaterThan(0);
     const back = untilBack(death.dead);
@@ -855,13 +889,18 @@ describe("2.2 Player / 2.10 Sizes: comes back at a safe spot after a short delay
   );
 
   it("fires no shot while out of play, even with a fire key held, and fires again once back", () => {
-    // Holding fire right all along: it fires on tick 1 and would again on tick 14.
+    // Holding fire right all along: it fires on tick 1 and would again on tick 14. The shot
+    // from the left kills it on tick 3 (2.5, WP 16c).
     const game = quietGame(2);
     const fire = hold(1, 0);
     let state: GameState = { ...game, snipeShots: [shotFromLeft(game.player)] };
     let before = state;
     state = step(state, fire);
     expect(newShots(before, state)).toHaveLength(1);
+    before = state;
+    state = step(state, fire);
+    expect(state.lives).toBe(game.lives);
+    expect(newShots(before, state)).toEqual([]);
     before = state;
     state = step(state, fire);
     expect(state.lives).toBe(game.lives - 1);

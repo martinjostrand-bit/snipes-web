@@ -100,3 +100,47 @@ describe("5.5 Versioning: WP 16b ships in 1.0.0", () => {
     ).toBe(true);
   });
 });
+
+// Spec 5.5 and 9.1 WP 16c: WP 16c ships in 1.0.0 too. It adds its changes to the 1.0.0 section,
+// among them that shots now move at the original's speed and that snipes now also fire
+// straight sideways, up or down at a player nearly in line, and sets the section's date to the
+// date of its implementation commit, which cannot be before spec v0.25 (2026-11-30) brought
+// the package in.
+describe("5.5 Versioning: WP 16c ships in 1.0.0", () => {
+  const items = () =>
+    (
+      changelogSections().find((s) => s.heading.startsWith(`## ${RELEASE} `))
+        ?.body ?? []
+    ).filter((line) => /^- \S/.test(line));
+
+  it("keeps package.json version at 1.0.0", () => {
+    expect(packageVersion()).toBe(RELEASE);
+  });
+
+  it("dates the 1.0.0 section on or after 2026-11-30", () => {
+    const heading =
+      changelogSections().find((s) => s.heading.startsWith(`## ${RELEASE} `))
+        ?.heading ?? "";
+    const date = /\b(\d{4}-\d{2}-\d{2})\b/.exec(heading)?.[1];
+    expect(date).toBeDefined();
+    expect(Number.isNaN(Date.parse(date ?? ""))).toBe(false);
+    expect((date ?? "") >= "2026-11-30").toBe(true);
+  });
+
+  it("lists that shots now move at a new speed", () => {
+    expect(
+      items().some(
+        (line) => /shot/i.test(line) && /36|speed|faster|slower/i.test(line),
+      ),
+    ).toBe(true);
+  });
+
+  it("lists that snipes now aim or fire differently", () => {
+    expect(
+      items().some(
+        (line) =>
+          /snipe/i.test(line) && /\b(fire|fires|aim|aims)\b/i.test(line),
+      ),
+    ).toBe(true);
+  });
+});

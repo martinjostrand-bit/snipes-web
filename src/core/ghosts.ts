@@ -179,7 +179,7 @@ function moveGhost(
     if (open(i)) return go(i, straight);
     straight = false;
   }
-  const [dx, dy] =
-    DIRECTIONS[turned(dir, (DIRECTIONS.length - 1) * ghost.turn)];
+  // All 8 blocked: it ends with the direction it started trying from, as in the original.
+  const [dx, dy] = DIRECTIONS[dir];
   return [{ ...ghost, dx, dy, straight, wait: STEP_TICKS - 1 }, rng];
 }

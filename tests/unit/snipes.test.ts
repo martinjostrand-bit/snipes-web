@@ -21,12 +21,20 @@ import { playOn as step } from "../play-on";
 //   takes its first step on the next tick, as a new snipe does (2.4).
 // - `state.snipeShots` holds the snipes' shots in flight, each `{ x, y, dx, dy }` like a
 //   player's shot in `state.shots`: a 2 x 2 footprint and its direction. A new game has none.
+//   Anything else a shot holds, such as its place in its step cycle (2.5, v0.25), is the
+//   implementation's: the tests compare only these four, and a shot they put into a state
+//   has nothing else, so it counts as one that appeared on the tick before (WP 16c).
 // - `state.rng` is the game's PRNG (`createRng`, `nextFloat`); every random draw in 2.4 is one
 //   `nextFloat` from it, in the order 2.4 gives, and nothing else is drawn. The tests choose a
 //   PRNG state whose next values are what a case needs, and count the draws a tick used.
 //
 // 2.4 does not fix the order of the list of 8 directions that a random direction is taken
 // from, only that it is fixed, so the tests learn it from the game and check that it is one.
+// Spec 2.4 (v0.25, WP 16c): a snipe also fires straight sideways, up or down at a player nearly
+// in line (rules 2 and 3 of Firing), with all 8 directions blocked it ends with the direction
+// it started trying from, and it waits 13 ticks only after a diagonal step kept on the keep
+// chance; spec 2.5: shots step on ticks 1, 3, 5, 6, 8, 10, 11, ... after they appear. The
+// tests below that WP 16c changed say so; tests/unit/snipe-aim.test.ts checks these in full.
 // Spec 2.2 and 9.1 WP 11: a snipe's shot that reaches the player, and a snipe that touches it,
 // kill the player: `state.lives` goes down by one and `state.respawn` is above 0 while the
 // player waits to come back (tests/unit/death.test.ts checks this in full).
@@ -102,12 +110,6 @@ function same(a: Dir, b: Dir): boolean {
   return a[0] === b[0] && a[1] === b[1];
 }
 
-// The direction k eighths of a turn from d: clockwise for k > 0.
-function rotate(d: Dir, k: number): Dir {
-  const i = CLOCKWISE.findIndex((c) => same(c, d));
-  return CLOCKWISE[(((i + k) % 8) + 8) % 8];
-}
-
 function dirOf(s: { readonly dx: number; readonly dy: number }): Dir {
   return [s.dx as Axis, s.dy as Axis];
 }
@@ -153,6 +155,22 @@ function plus(maze: Grid, p: Point, [dx, dy]: Dir, k = 1): Point {
 
 function where(s: Point): Point {
   return { x: s.x, y: s.y };
+}
+
+// A shot's position and direction, without anything else it holds.
+function bare(s: Shot): Shot {
+  return { x: s.x, y: s.y, dx: s.dx, dy: s.dy };
+}
+
+// Spec 2.5 (v0.25): the steps a shot has taken by the end of the t-th tick after it appears.
+// It steps on ticks 1, 3, 5, 6, 8, 10, 11, ...: 3 steps every 5 ticks.
+function stepsBy(t: number): number {
+  return 3 * Math.floor(t / 5) + [0, 1, 1, 2, 2][t % 5];
+}
+
+// The tick after it appears on which a shot takes its k-th step (k >= 1).
+function tickOfStep(k: number): number {
+  return 5 * Math.floor((k - 1) / 3) + [1, 3, 5][(k - 1) % 3];
 }
 
 // Spec 2.4: where a snipe at `p` firing in direction d puts its shot, not wrapped: just
@@ -397,7 +415,9 @@ describe("4.3 GameState: snipes and their shots", () => {
     expect(step(before, NO_INPUT)).toEqual(after);
     // Guards: the shot in flight moved on and the first snipe fired.
     expect(after.snipeShots).toHaveLength(2);
-    expect(after.snipeShots).toContainEqual(shot({ x: 99, y: 100 }, LEFT));
+    expect(after.snipeShots.map(bare)).toContainEqual(
+      shot({ x: 99, y: 100 }, LEFT),
+    );
   });
 });
 
@@ -494,7 +514,8 @@ describe("2.4 Snipes: a new snipe draws its direction, then its turning sense", 
   });
 });
 
-describe("2.4 Snipes: steps (10 ticks after a straight step, 13 after a diagonal one)", () => {
+// Spec 2.4 (v0.25, WP 16c): the 13 ticks follow only a diagonal step kept on the keep chance.
+describe("2.4 Snipes: steps (13 ticks after a diagonal step kept on the keep chance, else 10)", () => {
   it.each([1, 2, 3, 4, 5])(
     "in the open field, every step is one cell, on the tick its wait is over (PRNG seed %d)",
     (seed) => {
@@ -504,7 +525,7 @@ describe("2.4 Snipes: steps (10 ticks after a straight step, 13 after a diagonal
         snipes: [snipe(S, RIGHT)],
         rng: createRng(seed),
       });
-      const steps: { tick: number; dir: Dir }[] = [];
+      const steps: { tick: number; dir: Dir; kept: boolean }[] = [];
       for (let tick = 1; tick <= 800; tick++) {
         const before = state;
         // Its shots are removed as they appear: in the open field nothing would stop them, and
@@ -524,18 +545,28 @@ describe("2.4 Snipes: steps (10 ticks after a straight step, 13 after a diagonal
         expect(where(now), `tick ${tick}`).toEqual(
           plus(field, was, dirOf(now)),
         );
-        steps.push({ tick, dir: dirOf(now) });
+        // In the open field every way is open, so the step was kept on course in sub-step 1
+        // exactly when the keep chance, the tick's first draw, succeeded.
+        const kept = values(before.rng, 1)[0] < KEEP;
+        if (kept) expect(dirOf(now), `tick ${tick}`).toEqual(dirOf(was));
+        steps.push({ tick, dir: dirOf(now), kept });
       }
       expect(steps[0].tick).toBe(1);
       for (let i = 1; i < steps.length; i++) {
         const [dx, dy] = steps[i - 1].dir;
-        const wait = dx !== 0 && dy !== 0 ? DIAGONAL_WAIT : STRAIGHT_WAIT;
+        const wait =
+          steps[i - 1].kept && dx !== 0 && dy !== 0
+            ? DIAGONAL_WAIT
+            : STRAIGHT_WAIT;
         expect(steps[i].tick - steps[i - 1].tick, `step ${i}`).toBe(wait);
       }
-      // Guards: both kinds of step were seen.
+      // Guards: straight steps, diagonal steps kept on course and diagonal steps taken in
+      // sub-step 2 were all seen.
       const diagonal = steps.filter((s) => s.dir[0] !== 0 && s.dir[1] !== 0);
       expect(diagonal.length).toBeGreaterThan(0);
       expect(diagonal.length).toBeLessThan(steps.length);
+      expect(diagonal.some((s) => s.kept)).toBe(true);
+      expect(diagonal.some((s) => !s.kept)).toBe(true);
     },
   );
 
@@ -910,7 +941,7 @@ describe("2.4 Snipes: blocked, it turns one-eighth of a turn at a time in its ow
   });
 
   it.each([1, -1] as const)(
-    "sense %d: with all 8 blocked it stays put and keeps the last direction tried",
+    "sense %d: with all 8 blocked it stays put and ends with the direction it started trying from (WP 16c)",
     (turn) => {
       const w: Point[] = [];
       for (let x = p.x - 1; x <= p.x + SNIPE_W; x++) {
@@ -931,10 +962,9 @@ describe("2.4 Snipes: blocked, it turns one-eighth of a turn at a time in its ow
           NO_INPUT,
         );
         expect(where(state.snipes[0])).toEqual(p);
-        // Tried right first, then seven more, one-eighth of a turn each.
-        expect(name(dirOf(state.snipes[0]))).toBe(
-          name(rotate(RIGHT, 7 * turn)),
-        );
+        // Tried right first, then seven more, one-eighth of a turn each, turning after the
+        // eighth too: it ends on right, where it started.
+        expect(name(dirOf(state.snipes[0]))).toBe(name(RIGHT));
         expect(drawsUsed(rng, state.rng)).toBe(2);
         // It waits as after a straight step.
         const drew = state.rng;
@@ -1281,7 +1311,9 @@ describe("2.4 Snipes: the PRNG draws are fixed in order and number", () => {
   });
 });
 
-describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an aligned player", () => {
+// Spec 2.4 (v0.25, WP 16c): rule 1 of Firing, F = d when P = d, and rule 2 for a player
+// nearly on its row; tests/unit/snipe-aim.test.ts checks rules 2 and 3 in full.
+describe("2.4 Snipes / 2.6 Skill level: fire along its direction at an aligned player", () => {
   // The snipe keeps going right (first value); the second value is the fire chance's. The
   // player is d cells right of where the snipe ends up, on its row unless said otherwise.
   const lane = grid(1600, 8);
@@ -1311,21 +1343,35 @@ describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an alig
   it("fires right at a player on its row, from just outside its footprint", () => {
     const rng = rngIn(KEEPS, SURE);
     const after = fire(rng, { x: moved.x + 20, y: moved.y });
-    expect(after.snipeShots).toEqual([shot(shotStart(moved, RIGHT), RIGHT)]);
+    expect(after.snipeShots.map(bare)).toEqual([
+      shot(shotStart(moved, RIGHT), RIGHT),
+    ]);
     expect(drawsUsed(rng, after.rng)).toBe(2);
   });
 
+  // WP 16c: 1 row off, the direction to the player is right (rule 1); 2 to 5 rows off it is
+  // a diagonal beside right, and with Y = floor(|dy| / 2) <= 2 rule 2 fires right; 6 rows off
+  // Y = 3 and nothing fires.
   it.each([
     [1, true],
     [-1, true],
-    [2, false],
-    [-2, false],
-    [3, false],
-  ])("the player %d rows off: aligned %s", (dy, aligned) => {
+    [2, true],
+    [-2, true],
+    [3, true],
+    [5, true],
+    [-5, true],
+    [6, false],
+    [-6, false],
+  ])("the player %d rows off: fires right %s", (dy, fires) => {
+    // In the open field, which is high enough for these rows.
     const rng = rngIn(KEEPS, SURE);
-    const after = fire(rng, { x: moved.x + 20, y: moved.y + dy });
-    expect(after.snipeShots).toHaveLength(aligned ? 1 : 0);
-    expect(drawsUsed(rng, after.rng)).toBe(aligned ? 2 : 1);
+    const end = plus(field, S, RIGHT);
+    const player = { x: end.x + 20, y: end.y + dy };
+    const after = fire(rng, player, "A1", field, S, RIGHT);
+    expect(after.snipeShots.map(bare)).toEqual(
+      fires ? [shot(shotStart(end, RIGHT), RIGHT)] : [],
+    );
+    expect(drawsUsed(rng, after.rng)).toBe(fires ? 2 : 1);
   });
 
   it("does not fire at a player behind it", () => {
@@ -1338,11 +1384,15 @@ describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an alig
   it.each([
     [UP, 1, -30, true],
     [UP, -1, -30, true],
-    [UP, 2, -30, false],
+    // WP 16c: 2 columns off, the direction to the player is up-right, beside up (rule 3).
+    [UP, 2, -30, true],
+    [UP, 6, -30, false],
     [DOWN, 0, 30, true],
     [DOWN, 0, -30, false],
     [LEFT, -30, 1, true],
-    [LEFT, -30, -2, false],
+    // WP 16c: 2 rows off, the direction to the player is up-left, beside left (rule 2).
+    [LEFT, -30, -2, true],
+    [LEFT, -30, -6, false],
     [DOWN_RIGHT, 10, 7, true],
     [DOWN_RIGHT, 7, 10, true],
     [DOWN_RIGHT, 2, 2, true],
@@ -1371,7 +1421,7 @@ describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an alig
       );
       expect(where(after.snipes[0])).toEqual(end);
       if (fires) {
-        expect(after.snipeShots).toEqual([
+        expect(after.snipeShots.map(bare)).toEqual([
           shot(at(field, shotStart(end, d)), d),
         ]);
       } else {
@@ -1387,7 +1437,9 @@ describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an alig
       const rng = rngIn(KEEPS, SURE);
       const end = plus(field, S, d);
       const after = fire(rng, plus(field, end, d, 30), "A1", field, S, d);
-      expect(after.snipeShots).toEqual([shot(at(field, shotStart(end, d)), d)]);
+      expect(after.snipeShots.map(bare)).toEqual([
+        shot(at(field, shotStart(end, d)), d),
+      ]);
       // Its footprint touches the snipe's but does not share a cell with it.
       const s = after.snipeShots[0];
       expect(
@@ -1407,8 +1459,9 @@ describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an alig
 
   it("fires after a step in which it stayed put, measured from where it is", () => {
     // Shut in a 4 x 2 pocket with a 2-wide chimney above its middle columns: no way out for
-    // its footprint, but room for a shot fired up. A random turn starting up-right goes all
-    // the way round clockwise and ends on up, the direction to the player straight above.
+    // its footprint, but room for a shot fired up. A random turn starting up goes all the
+    // way round clockwise and ends on up again (WP 16c), the direction to the player straight
+    // above.
     const p = { x: 100, y: 100 };
     const w: Point[] = [];
     for (let x = p.x - 1; x <= p.x + SNIPE_W; x++) {
@@ -1419,7 +1472,7 @@ describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an alig
       w.push({ x: p.x - 1, y }, { x: p.x + SNIPE_W, y });
     }
     const pocket = grid(320, 320, w);
-    const rng = rngIn(LEAVES, RANDOMLY, bucketRange(UP_RIGHT), SURE);
+    const rng = rngIn(LEAVES, RANDOMLY, bucketRange(UP), SURE);
     const after = step(
       arena({
         maze: pocket,
@@ -1431,7 +1484,7 @@ describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an alig
     );
     expect(where(after.snipes[0])).toEqual(p);
     expect(dirOf(after.snipes[0])).toEqual(UP);
-    expect(after.snipeShots).toEqual([shot(shotStart(p, UP), UP)]);
+    expect(after.snipeShots.map(bare)).toEqual([shot(shotStart(p, UP), UP)]);
     expect(drawsUsed(rng, after.rng)).toBe(4);
   });
 
@@ -1441,11 +1494,14 @@ describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an alig
     const maze = grid(1600, 8, wall);
     const rng = rngIn(KEEPS, SURE);
     let state = fire(rng, { x: moved.x + 60, y: moved.y }, "A1", maze);
-    expect(state.snipeShots).toEqual([shot(shotStart(moved, RIGHT), RIGHT)]);
+    expect(state.snipeShots.map(bare)).toEqual([
+      shot(shotStart(moved, RIGHT), RIGHT),
+    ]);
     expect(drawsUsed(rng, state.rng)).toBe(2);
     state = { ...state, snipes: [] };
     const xs: number[] = [];
-    for (let tick = 0; tick < 40 && state.snipeShots.length > 0; tick++) {
+    // WP 16c: 25 cells at 3 steps every 5 ticks take 43 ticks.
+    for (let tick = 0; tick < 80 && state.snipeShots.length > 0; tick++) {
       state = step(state, NO_INPUT);
       xs.push(...state.snipeShots.map((s) => s.x));
     }
@@ -1522,7 +1578,7 @@ describe("2.4 Snipes / 2.6 Skill level: fire only along its direction at an alig
 
 describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
   it.each(CLOCKWISE.map((d) => [name(d), d] as const))(
-    "fired %s, it first moves on the next tick, one cell per tick",
+    "fired %s, it first moves on the next tick, then on the 2.5 cycle (WP 16c)",
     (_name, d) => {
       const rng = rngIn(KEEPS, SURE);
       const end = plus(field, S, d);
@@ -1541,8 +1597,8 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
       state = { ...state, snipes: [] };
       for (let k = 1; k <= 12; k++) {
         state = step(state, NO_INPUT);
-        expect(state.snipeShots, `tick ${k}`).toEqual([
-          shot(plus(field, start, d, k), d),
+        expect(state.snipeShots.map(bare), `tick ${k}`).toEqual([
+          shot(plus(field, start, d, stepsBy(k)), d),
         ]);
       }
     },
@@ -1564,18 +1620,18 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
           snipeShots: [shot({ x: 15, y: 13 }, d)],
         });
         const path: Point[] = [{ x: 15, y: 13 }];
-        for (let tick = 0; tick < 80 && state.snipeShots.length > 0; tick++) {
+        for (let tick = 1; tick <= 120 && state.snipeShots.length > 0; tick++) {
           state = step(state, NO_INPUT);
           for (const s of state.snipeShots) {
             expect(dirOf(s), `${skill} ${name(d)}`).toEqual(d);
+            // WP 16c: it has taken a step on each of the 2.5 cycle's ticks so far.
+            expect(where(s), `${skill} ${name(d)} tick ${tick}`).toEqual(
+              plus(box, { x: 15, y: 13 }, d, stepsBy(tick)),
+            );
             path.push(where(s));
           }
         }
         expect(state.snipeShots, `${skill} ${name(d)}`).toEqual([]);
-        // Every move went one cell along d, never back.
-        for (let i = 1; i < path.length; i++) {
-          expect(path[i]).toEqual(plus(box, path[i - 1], d));
-        }
         // It stopped next to a wall: one more cell would put it on one.
         const last = path[path.length - 1];
         const next = plus(box, last, d);
@@ -1607,7 +1663,11 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
       path.push(...state.snipeShots.map(where));
     }
     expect(state.snipeShots).toEqual([]);
-    expect(path).toEqual([1, 2, 3, 4].map((k) => plus(maze, q, DOWN_RIGHT, k)));
+    // WP 16c: after each tick until its fifth step, on tick 8, finds the gap: 4 steps, on
+    // ticks 1, 3, 5 and 6.
+    expect(path).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((t) => plus(maze, q, DOWN_RIGHT, stepsBy(t))),
+    );
   });
 
   it("hits a hive in its way: one more hit, and the shot is gone", () => {
@@ -1618,7 +1678,8 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
       hives: [h],
       snipeShots: [shot({ x: 40, y: 100 }, RIGHT)],
     });
-    for (let tick = 0; tick < 30; tick++) state = step(state, NO_INPUT);
+    // WP 16c: 19 steps to the hive take 32 ticks (2.5).
+    for (let tick = 0; tick < 50; tick++) state = step(state, NO_INPUT);
     expect(state.hives).toHaveLength(1);
     expect(state.hives[0]).toMatchObject({ x: h.x, y: h.y, hits: 1 });
     expect(state.snipeShots).toEqual([]);
@@ -1639,7 +1700,8 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
         hives: [{ x: 60, y }],
         snipeShots: [shot({ x: 40, y: 100 }, RIGHT)],
       });
-      for (let tick = 0; tick < 30; tick++) state = step(state, NO_INPUT);
+      // WP 16c: 19 steps to the hive take 32 ticks (2.5).
+      for (let tick = 0; tick < 50; tick++) state = step(state, NO_INPUT);
       expect(state.hives[0].hits, `hive at row ${y}`).toBe(hit ? 1 : 0);
       expect(state.snipeShots.length, `hive at row ${y}`).toBe(hit ? 0 : 1);
     }
@@ -1653,7 +1715,8 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
       hives: [{ ...h, hits: HITS - 1 }],
       snipeShots: [shot({ x: 40, y: 100 }, RIGHT)],
     });
-    for (let tick = 0; tick < 30; tick++) state = step(state, NO_INPUT);
+    // WP 16c: 19 steps to the hive take 32 ticks (2.5).
+    for (let tick = 0; tick < 50; tick++) state = step(state, NO_INPUT);
     expect(state.hives).toEqual([]);
     expect(state.snipeShots).toEqual([]);
   });
@@ -1687,9 +1750,10 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
       player: below,
       snipes: [victim],
       snipeShots: [shot({ x: 40, y: 100 }, RIGHT)],
-      rng: rngWhere("keep 3", 3, (v) => v.every((x) => x < KEEP)),
+      rng: rngWhere("keep 6", 6, (v) => v.every((x) => x < KEEP)),
     });
-    for (let tick = 0; tick < 25; tick++) state = step(state, NO_INPUT);
+    // WP 16c: the shot catches it up on about tick 38 (2.5).
+    for (let tick = 0; tick < 50; tick++) state = step(state, NO_INPUT);
     expect(state.snipes).toEqual([]);
     expect(state.snipeShots).toEqual([]);
   });
@@ -1729,10 +1793,12 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
     });
     const lives = state.lives;
     let gone = -1;
-    for (let tick = 1; tick <= 29; tick++) {
+    // WP 16c: its 29th step is on tick 48 (2.5).
+    const arrival = tickOfStep(29);
+    for (let tick = 1; tick <= arrival; tick++) {
       state = step(state, NO_INPUT);
       if (gone < 0 && state.snipeShots.length === 0) gone = tick;
-      if (tick < 29) {
+      if (tick < arrival) {
         expect(state.lives, `tick ${tick}`).toBe(lives);
         expect(state.respawn, `tick ${tick}`).toBe(0);
       }
@@ -1748,7 +1814,8 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
       }
     }
     // It entered the player's footprint on its 29th move, from x 40 to 69, and killed it.
-    expect(gone).toBe(29);
+    expect(gone).toBe(arrival);
+    expect(arrival).toBe(48);
     expect(state.lives).toBe(lives - 1);
     expect(state.respawn).toBeGreaterThan(0);
   });
@@ -1758,7 +1825,7 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
     const box = createGrid(64, 64, ({ x, y }) =>
       x === 0 || y === 0 ? "wall" : "open",
     );
-    // They cover the same cells about 28 ticks after the player fires.
+    // WP 16c: they cover the same cells about 46 ticks after the player fires.
     let state = arena({
       maze: box,
       player: { x: 30, y: 50 },
@@ -1767,26 +1834,36 @@ describe("2.4 Snipes / 2.5 Bullets: a snipe's shot", () => {
     state = step(state, { ...NO_INPUT, fireY: -1 });
     expect(state.shots).toHaveLength(1);
     let both = 0;
+    let crossed = false;
     for (let tick = 0; tick < 50; tick++) {
       state = step(state, NO_INPUT);
-      if (state.shots.length === 1 && state.snipeShots.length === 1) both++;
+      if (state.shots.length === 1 && state.snipeShots.length === 1) {
+        both++;
+        const [a, b] = [state.shots[0], state.snipeShots[0]];
+        const size = { width: SHOT, height: SHOT };
+        if (overlaps(box, { ...a, ...size }, { ...b, ...size })) crossed = true;
+      }
     }
     expect(both).toBeGreaterThan(15);
-    // The snipe's shot moved one cell a tick all along: 51 cells by now.
-    expect(state.snipeShots).toEqual([shot({ x: 60 - 51, y: 20 }, LEFT)]);
+    expect(crossed).toBe(true);
+    // The snipe's shot stepped on the 2.5 cycle all along (WP 16c): 31 cells in 51 ticks.
+    expect(state.snipeShots.map(bare)).toEqual([
+      shot({ x: 60 - stepsBy(51), y: 20 }, LEFT),
+    ]);
   });
 });
 
 describe("2.4 Snipes / 2.5 Bullets: one shot from the player kills a snipe", () => {
   // The player fires right once. Its shot covers rows 101 and 102. The snipes keep going right,
-  // away from it, on the rows they start on.
+  // away from it, on the rows they start on. WP 16c: at 3 steps every 5 ticks (2.5) the shot
+  // is past x 80 after 45 ticks, so each test runs 60.
   const player = { x: 50, y: 100 };
-  const keep = rngWhere("keep 6", 6, (v) => v.every((x) => x < KEEP));
+  const keep = rngWhere("keep 8", 8, (v) => v.every((x) => x < KEEP));
 
   function shootAt(snipes: Snipe[]): { state: GameState; passed: boolean } {
     let state = arena({ maze: field, player, snipes, rng: keep });
     let passed = false;
-    for (let tick = 0; tick < 40; tick++) {
+    for (let tick = 0; tick < 60; tick++) {
       state = step(state, tick === 0 ? { ...NO_INPUT, fireX: 1 } : NO_INPUT);
       if (state.shots.some((s) => s.x > 80)) passed = true;
     }
@@ -1807,8 +1884,8 @@ describe("2.4 Snipes / 2.5 Bullets: one shot from the player kills a snipe", () 
       const { state, passed } = shootAt([snipe({ x: 60, y }, RIGHT)]);
       expect(state.snipes, `snipe at row ${y}`).toHaveLength(1);
       expect(passed, `snipe at row ${y}`).toBe(true);
-      // It kept going right, on ticks 1, 11, 21 and 31.
-      expect(where(state.snipes[0])).toEqual({ x: 64, y });
+      // It kept going right, on ticks 1, 11, 21, 31, 41 and 51.
+      expect(where(state.snipes[0])).toEqual({ x: 66, y });
     }
   });
 
@@ -1817,8 +1894,8 @@ describe("2.4 Snipes / 2.5 Bullets: one shot from the player kills a snipe", () 
       snipe({ x: 75, y: 101 }, RIGHT),
       snipe({ x: 60, y: 101 }, RIGHT),
     ]);
-    // The one further on is left, after its steps on ticks 1, 11, 21 and 31.
-    expect(state.snipes.map(where)).toEqual([{ x: 79, y: 101 }]);
+    // The one further on is left, after its steps on ticks 1, 11, 21, 31, 41 and 51.
+    expect(state.snipes.map(where)).toEqual([{ x: 81, y: 101 }]);
     expect(state.shots).toEqual([]);
   });
 

@@ -1196,7 +1196,9 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
     }
   });
 
-  it("2: with all 8 ways blocked it stays put, its direction the last one tried", () => {
+  // Spec 2.4 (v0.25, WP 16c): it turns after every blocked try, the eighth included, so it
+  // ends with the direction it started trying from.
+  it("2: with all 8 ways blocked it stays put, with the direction it started trying from", () => {
     const hole = { x: 100, y: 100 };
     for (const turn of [1, -1] as const) {
       for (const [, d] of EIGHT) {
@@ -1208,7 +1210,7 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
         });
         const after = step(state, NO_INPUT);
         expect(look(after.ghosts[0]), `${turn} ${name(d)}`).toEqual(
-          expected(hole, rotate(d, 7 * turn), false),
+          expected(hole, d, false),
         );
         expect(drawsUsed(state.rng, after.rng)).toBe(1);
       }
@@ -1264,8 +1266,9 @@ describe("2.4 Ghosts: straight mode", () => {
         rng: rngIn(TINY),
       });
       const after = step(state, NO_INPUT);
-      expect(look(after.ghosts[0])).toEqual(
-        expected(hole, rotate(DOWN, 7 * turn), false),
+      // WP 16c: it ends with the direction it started trying from (2.4).
+      expect(look(after.ghosts[0]), `turn ${turn}`).toEqual(
+        expected(hole, DOWN, false),
       );
       expect(drawsUsed(state.rng, after.rng)).toBe(0);
     }
@@ -1354,7 +1357,8 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
       const up = plus(at, UP);
       const free = !overlaps(field, ghostBox(up), playerBox(PL));
       expect(look(after.ghosts[0])).toEqual(
-        free ? expected(up, UP, false) : expected(at, UP_LEFT, false),
+        // WP 16c: with every way blocked it ends on up, where it started trying (2.4).
+        free ? expected(up, UP, false) : expected(at, UP, false),
       );
     },
   );
@@ -1696,7 +1700,7 @@ describe("2.4 Ghosts / 4.3: ghosts step after the player moves, in the order the
 
   it("two ghosts that step on one tick draw in the order they appeared", () => {
     // Each is shut in a hole near the player, and draws one random direction; with all ways
-    // blocked it ends facing the last one it tried, one-eighth back from the one it drew.
+    // blocked it ends facing the one it drew, where it started trying (WP 16c).
     const h1 = { x: 100, y: 100 };
     const h2 = { x: 120, y: 100 };
     const maze = grid(320, 320, [...ring(h1), ...ring(h2)]);
@@ -1715,8 +1719,8 @@ describe("2.4 Ghosts / 4.3: ghosts step after the player moves, in the order the
       const after = step(state, NO_INPUT);
       expect(after.ghosts.map(where)).toEqual(ghosts.map(where));
       expect(after.ghosts.map((g) => name(dirOf(g)))).toEqual([
-        name(UP_LEFT),
-        name(DOWN_RIGHT),
+        name(UP),
+        name(DOWN),
       ]);
       expect(drawsUsed(state.rng, after.rng)).toBe(2);
     }
@@ -1745,7 +1749,8 @@ describe("2.4 Ghosts / 4.3: ghosts step after the player moves, in the order the
     expect(state.ghosts.map(where)).toEqual([h1, h2]);
     state = run(state, 2);
     state = step({ ...state, rng: rngIn(bucket(UP), bucket(DOWN)) }, NO_INPUT);
-    expect(name(dirOf(state.ghosts[0]))).toBe(name(UP_LEFT));
+    // WP 16c: shut in, the old one ends on up, the direction it drew (2.4).
+    expect(name(dirOf(state.ghosts[0]))).toBe(name(UP));
     expect(where(state.ghosts[1])).toEqual({ x: h2.x + 1, y: h2.y });
     expect(name(dirOf(state.ghosts[1]))).toBe(name(RIGHT));
   });
