@@ -15,6 +15,8 @@ export interface Shot {
   readonly bounces?: number;
   /** Spec 2.5: it has bounced, so it can hit the player. */
   readonly bounced?: boolean;
+  /** Spec 2.5: the ticks since it appeared, which time its steps; 0 when not given. */
+  readonly age?: number;
 }
 
 export function shotBox(shot: Point): Box {
@@ -39,21 +41,29 @@ export function fireShot(
   return fits(maze, at.x, at.y) ? { ...at, dx, dy } : undefined;
 }
 
+// Spec 2.5: whether a shot steps on the `age`-th tick after it appears: on ticks 1, 3, 5, 6, 8,
+// 10, 11, ..., 2, 2 and 1 ticks apart in a repeating cycle.
+export function stepsOn(age: number): boolean {
+  return age > 0 && ((age - 1) % 5) % 2 === 0;
+}
+
 function spawnOffset(d: -1 | 0 | 1, size: number): number {
   if (d < 0) return -SHOT_SIZE;
   return d > 0 ? size : (size - SHOT_SIZE) / 2;
 }
 
-// Spec 2.1, 2.5 and 2.10: moves every shot on by one tick's flight. A straight shot takes one
-// straight step of one cell; a diagonal shot takes two, tested in turn: the horizontal one
-// first heading up, the vertical one first heading down, the second from the first step's
-// position. A shot disappears at the first step that would put its footprint on a wall, and
-// when its footprint already covers a cell of a target's footprint (a shot fired onto a
-// target) or enters one at its new position; then `hits` gets that target's index. Walls are
-// unharmed. A diagonal shot with bounces left bounces instead of stopping, using one bounce:
-// the blocked step's direction reverses, and the shot stays where it is when its first step
-// was blocked, or ends at the first step's position, hitting what it covers there, when its
-// second was. Once it has bounced, `afterBounce` are its targets too, after all of `targets`.
+// Spec 2.1, 2.5 and 2.10: moves every shot on by one tick's flight. A shot whose footprint
+// already covers a cell of a target's footprint (a shot fired onto a target, or a target that
+// stepped onto it) disappears, and `hits` gets that target's index. Otherwise, if its step is
+// due (stepsOn), it steps: a straight shot takes one straight step of one cell; a diagonal shot
+// takes two, tested in turn: the horizontal one first heading up, the vertical one first
+// heading down, the second from the first step's position. A shot disappears at the first step
+// that would put its footprint on a wall, and when it enters a target's footprint at its new
+// position, which then counts as a hit. Walls are unharmed. A diagonal shot with bounces left
+// bounces instead of stopping, using one bounce: the blocked step's direction reverses, and the
+// shot stays where it is when its first step was blocked, or ends at the first step's
+// position, hitting what it covers there, when its second was. Once it has bounced,
+// `afterBounce` are its targets too, after all of `targets`.
 export function moveShots(
   maze: Grid,
   shots: readonly Shot[],
@@ -64,11 +74,16 @@ export function moveShots(
   const hits: number[] = [];
   const aimedAt = (s: Shot) =>
     s.bounced ? [...targets, ...afterBounce] : targets;
-  for (const shot of shots) {
+  for (const given of shots) {
+    const shot = { ...given, age: (given.age ?? 0) + 1 };
     const { x, y, dx, dy } = shot;
     const struck = aimedAt(shot).findIndex((t) => overlaps(maze, shot, t));
     if (struck >= 0) {
       hits.push(struck);
+      continue;
+    }
+    if (!stepsOn(shot.age)) {
+      flying.push(shot);
       continue;
     }
     const left = shot.bounces ?? 0;

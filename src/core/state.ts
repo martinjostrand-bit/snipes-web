@@ -11,7 +11,14 @@ import {
 import { BLOCK_H, BLOCK_W, generateMazeFrom, WALL_X, WALL_Y } from "./maze";
 import { movePlayer, playerBox, touchesWall, type Player } from "./player";
 import { createRng, nextFloat, type Rng } from "./rng";
-import { fireShot, MOST_BOUNCES, moveShots, shotBox, type Shot } from "./shots";
+import {
+  fireShot,
+  MOST_BOUNCES,
+  moveShots,
+  shotBox,
+  stepsOn,
+  type Shot,
+} from "./shots";
 import { GHOST_POINTS, HIVE_POINTS, levelBonus, SNIPE_POINTS } from "./score";
 import {
   accuracy,
@@ -81,11 +88,13 @@ export interface Motion {
   readonly snipes: readonly (Slide | undefined)[];
   /** The same for each of the ghosts, in their order. */
   readonly ghosts: readonly (Slide | undefined)[];
-  /** How many of the shots, from the first, moved on this tick; the rest were fired on it. */
+  /** How many of the shots, from the first, were in flight before this tick; the rest were
+   * fired on it. */
   readonly movedShots: number;
-  /** For each of those, the cells it moved by: none after a bounce on its first step (2.5). */
-  readonly shotSteps: readonly Point[];
-  readonly movedSnipeShots: number;
+  /** The last step of each of those while it slides, as for the player (2.5). */
+  readonly shots: readonly (Slide | undefined)[];
+  /** The same for each of the snipes' shots that were in flight before this tick. */
+  readonly snipeShots: readonly (Slide | undefined)[];
 }
 
 // Spec 4.3: the game state is plain data, created from a seed and changed only by step().
@@ -162,8 +171,8 @@ export function createGame(seed: number, skill = DEFAULT_SKILL): GameState {
       snipes: [],
       ghosts: [],
       movedShots: 0,
-      shotSteps: [],
-      movedSnipeShots: 0,
+      shots: [],
+      snipeShots: [],
     },
   };
 }
@@ -202,24 +211,17 @@ export function step(state: GameState, input: InputState): GameState {
     ...state.ghosts.map(ghostBox),
   ];
   const player = state.respawn === 0 ? [playerBox(state.player)] : [];
-  // Each of the player's shots flies on its own, so that how far one moved is known for
-  // drawing it (3): a bounce leaves it in place or at its first step's position (2.5).
-  const flights = state.shots.map((s) => {
-    const { shots, hits } = moveShots(maze, [s], targets, player);
-    return {
-      shots,
-      hits,
-      steps: shots.map((t) => ({
-        x: shortWay(t.x - s.x, maze.width),
-        y: shortWay(t.y - s.y, maze.height),
-      })),
-    };
-  });
-  const flying = {
-    shots: flights.flatMap((f) => f.shots),
-    hits: flights.flatMap((f) => f.hits),
-  };
-  const enemy = moveShots(maze, state.snipeShots, [...targets, ...player]);
+  const flying = flyShots(
+    maze,
+    state.shots,
+    state.motion.shots,
+    targets,
+    player,
+  );
+  const enemy = flyShots(maze, state.snipeShots, state.motion.snipeShots, [
+    ...targets,
+    ...player,
+  ]);
   const hits = [...flying.hits, ...enemy.hits];
   // Spec 2.5 and 2.6: the hits that damage hives; a snipe's shot does no damage to a hive
   // that resists it.
@@ -349,8 +351,8 @@ export function step(state: GameState, input: InputState): GameState {
     snipes: snipes.map((s, i) => slide(spawned.snipes[i], s, slides[i])),
     ghosts: stepped.ghosts.map((g, i) => slide(unstepped[i], g, ghostSlid[i])),
     movedShots: flying.shots.length,
-    shotSteps: flights.flatMap((f) => f.steps),
-    movedSnipeShots: enemy.shots.length,
+    shots: flying.slides,
+    snipeShots: enemy.slides,
   };
   const bonus = cleared ? levelBonus(life.lives, ticks) : 0;
   const next = {
@@ -397,15 +399,38 @@ function halves(snipe: Snipe): Box[] {
   }));
 }
 
-// A distance of at most one cell along an axis that wraps after `size`, taken the short way
-// (2.1).
-function shortWay(d: number, size: number): number {
-  return d > 1 ? d - size : d < -1 ? d + size : d;
+// Spec 2.5 and 3: moves `shots` on (moveShots) each on its own, so that the slide of each, from
+// `slides`, is known for drawing it: a step starts a new slide from where it was, lasting until
+// its next step is due, and a bounce on its first step, which leaves it in place, none.
+function flyShots(
+  maze: Grid,
+  shots: readonly Shot[],
+  slides: readonly (Slide | undefined)[],
+  targets: readonly Box[],
+  afterBounce: readonly Box[] = [],
+): { shots: Shot[]; hits: number[]; slides: (Slide | undefined)[] } {
+  const flights = shots.map((s, i) => {
+    const flight = moveShots(maze, [s], targets, afterBounce);
+    return {
+      ...flight,
+      slides: flight.shots.map((t) => {
+        const age = t.age ?? 0;
+        let wait = 0;
+        while (!stepsOn(age + wait + 1)) wait++;
+        return slide(s, { ...t, wait }, slides[i]);
+      }),
+    };
+  });
+  return {
+    shots: flights.flatMap((f) => f.shots),
+    hits: flights.flatMap((f) => f.hits),
+    slides: flights.flatMap((f) => f.slides),
+  };
 }
 
-// Spec 3: the slide of a player, snipe or ghost that was at `before` and is at `after` at the
-// end of this tick, where `last` was its slide. A step starts a new slide that lasts until its
-// next step is due, its wait plus this tick; otherwise the last slide goes on until then.
+// Spec 3: the slide of a player, snipe, ghost or shot that was at `before` and is at `after` at
+// the end of this tick, where `last` was its slide. A step starts a new slide that lasts until
+// its next step is due, its wait plus this tick; otherwise the last slide goes on until then.
 function slide(
   before: Point,
   after: Point & { readonly wait: number },

@@ -2,7 +2,7 @@ import { GHOST_SIZE } from "../core/ghosts";
 import { cellAt, wrap, type Grid, type Point } from "../core/grid";
 import { HIVE_SIZE, type Hive } from "../core/hives";
 import { PLAYER_SIZE } from "../core/player";
-import { SHOT_SIZE, type Shot } from "../core/shots";
+import { SHOT_SIZE } from "../core/shots";
 import { facesRight, SNIPE_H, SNIPE_W, type Snipe } from "../core/snipes";
 import type { GameState, Slide } from "../core/state";
 
@@ -46,10 +46,9 @@ export function viewOrigin(maze: Grid, player: Point): Point {
 // Spec 3: where the player and each snipe, ghost, player's shot and snipe's shot of `state`
 // are drawn, `alpha` (0 to 1) of a tick after `step` made it, in maze cells that may be
 // fractional and are not wrapped. A step slides at an even speed from the cell it left,
-// arriving when the next step is due; a shot slides from its last position by `alpha` (after
-// a bounce on its second step, from there to its first step's position, 2.5), and one fired
-// on this tick, or that bounced on its first step, is drawn where it is. Edges are crossed
-// the short way.
+// arriving when the next step is due; for a shot that bounced on its second step, that is
+// from its old position to its first step's position (2.5). A new shot, and one that bounced
+// on its first step, is drawn where it is. Edges are crossed the short way.
 export function drawnPositions(
   state: GameState,
   alpha: number,
@@ -73,22 +72,12 @@ export function drawnPositions(
       y: short(at.y, slide.from.y, maze.height),
     };
   };
-  const flown =
-    (moved: number, steps?: readonly Point[]) =>
-    (shot: Shot, i: number): Point => {
-      if (i >= moved) return { x: shot.x, y: shot.y };
-      const step = steps?.[i] ?? { x: shot.dx, y: shot.dy };
-      return {
-        x: shot.x - step.x * (1 - alpha),
-        y: shot.y - step.y * (1 - alpha),
-      };
-    };
   return {
     player: slid(state.player, motion.player),
     snipes: state.snipes.map((s, i) => slid(s, motion.snipes[i])),
     ghosts: state.ghosts.map((g, i) => slid(g, motion.ghosts[i])),
-    shots: state.shots.map(flown(motion.movedShots, motion.shotSteps)),
-    snipeShots: state.snipeShots.map(flown(motion.movedSnipeShots)),
+    shots: state.shots.map((s, i) => slid(s, motion.shots[i])),
+    snipeShots: state.snipeShots.map((s, i) => slid(s, motion.snipeShots[i])),
   };
 }
 

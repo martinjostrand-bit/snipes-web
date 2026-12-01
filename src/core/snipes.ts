@@ -28,13 +28,21 @@ const TURNS: readonly Turn[] = [1, -1];
 // Spec 2.4: the chances of keeping the current direction and of turning at random.
 const KEEP_CHANCE = 3 / 4;
 const RANDOM_TURN_CHANCE = 1 / 4;
-// Spec 2.4: ticks from a straight step (or staying put) and from a diagonal step to the next.
-const STRAIGHT_TICKS = 10;
+// Spec 2.4: ticks from a diagonal step kept on course (sub-step 1) to the next, and from any
+// other step, or staying put.
 const DIAGONAL_TICKS = 13;
-// Spec 2.4: the largest s at which a snipe fires, and how far off the diagonal |(|dx| - |dy|)|
-// may be for a diagonal shot.
+const STRAIGHT_TICKS = 10;
+// Spec 2.4: the largest s at which a snipe fires, how far off the diagonal |(|dx| - |dy|)| may
+// be for a diagonal shot, and the largest X or Y for a shot sideways or up or down at a player
+// it does not head for.
 const MAX_FIRE_S = 10;
 const DIAGONAL_SLACK = 4;
+const SIDE_RANGE = 2;
+// Spec 2.4: directions by their place in DIRECTIONS.
+const UP = 0;
+const RIGHT = 2;
+const DOWN = 4;
+const LEFT = 6;
 
 export interface Snipe {
   readonly x: number;
@@ -94,7 +102,8 @@ export function stepSnipes(
 
 // Spec 2.4: one step. It keeps its direction on the keep chance if that way is open;
 // otherwise it starts from a random direction or the one to the player and turns one-eighth
-// at a time in its own sense until a way is open. With none open it stays put.
+// at a time in its own sense until a way is open. With none open it stays put, with the
+// direction it started trying from.
 function moveSnipe(
   maze: Grid,
   start: Rng,
@@ -105,7 +114,8 @@ function moveSnipe(
   const open = (i: number): boolean => canStep(maze, hives, snipeBox(snipe), i);
   let [v, rng] = nextFloat(start);
   let dir = directionIndex(snipe.dx, snipe.dy);
-  if (v >= KEEP_CHANCE || !open(dir)) {
+  const kept = v < KEEP_CHANCE && open(dir);
+  if (!kept) {
     [v, rng] = nextFloat(rng);
     let first: number;
     if (v < RANDOM_TURN_CHANCE) {
@@ -120,13 +130,14 @@ function moveSnipe(
       found = open(dir);
     }
     if (!found) {
-      const [dx, dy] = DIRECTIONS[dir];
+      // It ends with the direction it started trying from, as in the original.
+      const [dx, dy] = DIRECTIONS[first];
       return [{ ...snipe, dx, dy, wait: STRAIGHT_TICKS - 1 }, rng];
     }
   }
   const [dx, dy] = DIRECTIONS[dir];
   const to = wrap(maze, { x: snipe.x + dx, y: snipe.y + dy });
-  const ticks = dx !== 0 && dy !== 0 ? DIAGONAL_TICKS : STRAIGHT_TICKS;
+  const ticks = kept && dx !== 0 && dy !== 0 ? DIAGONAL_TICKS : STRAIGHT_TICKS;
   return [{ ...snipe, ...to, dx, dy, wait: ticks - 1 }, rng];
 }
 
@@ -148,9 +159,9 @@ export function canStep(
   return dx === 0 || dy === 0 || open(dx, 0) || open(0, dy);
 }
 
-// Spec 2.4: after its step, a snipe going the way of the player (for a diagonal, nearly on
-// it) and near enough fires on the fire chance, 1 / 2^(s + 1). No shot appears where its
-// start would cover a wall.
+// Spec 2.4: after its step, a snipe that has a firing direction (firingDirection) and is near
+// enough fires that way on the fire chance, 1 / 2^(s + 1). No shot appears where its start
+// would cover a wall.
 function aimAndFire(
   maze: Grid,
   rng: Rng,
@@ -159,15 +170,44 @@ function aimAndFire(
   accuracy: number,
 ): [shot: Shot | undefined, next: Rng] {
   const { dir, dx, dy } = toward(maze, snipe, player);
-  const diagonal = snipe.dx !== 0 && snipe.dy !== 0;
-  const aligned =
-    dir === directionIndex(snipe.dx, snipe.dy) &&
-    (!diagonal || Math.abs(Math.abs(dx) - Math.abs(dy)) < DIAGONAL_SLACK);
+  const fire = firingDirection(directionIndex(snipe.dx, snipe.dy), dir, dx, dy);
   const s = Math.floor((Math.abs(dx) + Math.abs(dy)) / 2 ** (accuracy + 1));
-  if (!aligned || s > MAX_FIRE_S) return [undefined, rng];
+  if (fire === undefined || s > MAX_FIRE_S) return [undefined, rng];
   const [v, next] = nextFloat(rng);
   if (v >= 1 / 2 ** (s + 1)) return [undefined, next];
-  return [fireShot(maze, snipeBox(snipe), snipe.dx, snipe.dy), next];
+  const [fx, fy] = DIRECTIONS[fire];
+  return [fireShot(maze, snipeBox(snipe), fx, fy), next];
+}
+
+// Spec 2.4: the firing direction F of a snipe going `d` with the player in direction `p` at
+// dx, dy, or undefined when it has none. Heading for the player it fires its own way, on a
+// diagonal only when the player is nearly on it. Otherwise, with the player within 2 of the
+// original's rows, it fires right or left when p and d are both among the right three or the
+// left three; else, within 2 of its columns, up or down when both are among the top three or
+// the bottom three.
+function firingDirection(
+  d: number,
+  p: number,
+  dx: number,
+  dy: number,
+): number | undefined {
+  if (p === d) {
+    const diagonal = d % 2 === 1;
+    return !diagonal || Math.abs(Math.abs(dx) - Math.abs(dy)) < DIAGONAL_SLACK
+      ? d
+      : undefined;
+  }
+  // Whether p and d are both within one-eighth of a turn of `side`.
+  const both = (side: number): boolean =>
+    [p, d].every((i) => [0, 1, 7].includes((i - side + 8) % 8));
+  if (Math.floor(Math.abs(dy) / 2) <= SIDE_RANGE) {
+    const side = [RIGHT, LEFT].find(both);
+    if (side !== undefined) return side;
+  }
+  if (Math.floor(Math.abs(dx) / 2) <= SIDE_RANGE) {
+    return [UP, DOWN].find(both);
+  }
+  return undefined;
 }
 
 // Spec 2.4: the shortest signed distances from `from` to `to` with wrap-around (exactly half
