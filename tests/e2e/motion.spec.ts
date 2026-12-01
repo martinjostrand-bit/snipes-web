@@ -37,14 +37,14 @@ interface RecorderWindow {
 // --- The view while the player moves -------------------------------------------------------
 
 // What is kept of each frame: the brightness of every 16th row of the view (leaving out the
-// HUD row and the player's rows), and of the lower half of the player's footprint (its beak,
-// where the eyes do not blink, 3) with MARGIN pixels on either side.
+// HUD row and the player's rows), and of the lower half of the player's footprint (its body,
+// the two triangles, which do not blink, 3) with MARGIN pixels on either side.
 const MARGIN = 8;
 const MAX_SHIFT = 7 * CELL_PX;
 
 interface ViewFrame {
   readonly rows: number[];
-  readonly beak: number[];
+  readonly body: number[];
 }
 
 async function recordView(page: Page): Promise<void> {
@@ -69,7 +69,7 @@ async function recordView(page: Page): Promise<void> {
           for (let x = 0; x < width; x++)
             kept.push(light(image, 4 * (y * width + x)));
         }
-        const beak: number[] = [];
+        const body: number[] = [];
         const top = player.y + player.height / 2;
         for (let y = top; y < player.y + player.height; y++) {
           for (
@@ -77,10 +77,10 @@ async function recordView(page: Page): Promise<void> {
             x < player.x + player.width + margin;
             x++
           ) {
-            beak.push(light(image, 4 * (y * width + x)));
+            body.push(light(image, 4 * (y * width + x)));
           }
         }
-        recorder.frames.push({ rows: kept, beak });
+        recorder.frames.push({ rows: kept, body });
         requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
@@ -141,11 +141,11 @@ function shiftLeft(before: ViewFrame, after: ViewFrame): number {
   return best;
 }
 
-// How many pixels the beak has moved right in `after` compared with `before`, from -MARGIN to
+// How many pixels the body has moved right in `after` compared with `before`, from -MARGIN to
 // MARGIN: the offset with the smallest difference, the smallest offset on a tie.
-function beakOffset(before: ViewFrame, after: ViewFrame): number {
+function bodyOffset(before: ViewFrame, after: ViewFrame): number {
   const span = PLAYER_ON_CANVAS.width + 2 * MARGIN;
-  const rows = before.beak.length / span;
+  const rows = before.body.length / span;
   let best = 0;
   let least = Infinity;
   for (const offset of [
@@ -156,7 +156,7 @@ function beakOffset(before: ViewFrame, after: ViewFrame): number {
     for (let r = 0; r < rows; r++) {
       for (let x = MARGIN; x < span - MARGIN; x++) {
         sum += Math.abs(
-          after.beak[r * span + x] - before.beak[r * span + x - offset],
+          after.body[r * span + x] - before.body[r * span + x - offset],
         );
       }
     }
@@ -200,7 +200,7 @@ test.describe("3 Presentation: Motion — the view follows the player's drawn po
     );
     expect(between.length, `shifts ${shifts.join(",")}`).toBeGreaterThan(0);
     // In every frame the player is drawn in the middle of the view.
-    const offsets = frames.map((f) => beakOffset(before, f));
+    const offsets = frames.map((f) => bodyOffset(before, f));
     expect(
       offsets.filter((o) => Math.abs(o) > 1),
       `offsets ${offsets.join(",")} with shifts ${shifts.join(",")}`,

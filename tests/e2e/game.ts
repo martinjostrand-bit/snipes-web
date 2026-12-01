@@ -33,13 +33,22 @@ export interface Box {
 }
 
 // Where the player's footprint is drawn on the canvas: in the middle of the view, below the
-// HUD row (3). The player's eyes blink now and then (3), so tests that compare whole pictures
-// leave these pixels out.
+// HUD row (3).
 export const PLAYER_ON_CANVAS: Box = {
   x: ((VIEW_COLS - PLAYER) / 2) * CELL_PX,
   y: ((VIEW_ROWS - PLAYER) / 2 + 1) * CELL_PX,
   width: PLAYER * CELL_PX,
   height: PLAYER * CELL_PX,
+};
+
+// The player's footprint and one cell all round it. The player blinks and shows its eyebrows
+// now and then, at random, and the eyebrows reach out of the footprint, above it and a little
+// to each side (3, WP 11c), so tests that compare whole pictures leave these pixels out.
+export const PLAYER_AREA_ON_CANVAS: Box = {
+  x: PLAYER_ON_CANVAS.x - CELL_PX,
+  y: PLAYER_ON_CANVAS.y - CELL_PX,
+  width: PLAYER_ON_CANVAS.width + 2 * CELL_PX,
+  height: PLAYER_ON_CANVAS.height + 2 * CELL_PX,
 };
 
 function mod(n: number, size: number): number {
