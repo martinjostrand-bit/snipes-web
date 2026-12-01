@@ -889,9 +889,10 @@ describe("2.5 Bullets: travel in a straight line, faster than any creature", () 
       const stepY = delta(track[i - 1].y, track[i].y, field.height);
       const cellsThisTick = Math.max(Math.abs(stepX), Math.abs(stepY));
       // Each tick it moves along (dx, dy) by a whole number of cells, never back or aside.
+      // Spec 2.5 (v0.25, WP 16c): on some ticks it does not move at all (+ 0 makes -0 0).
       expect({ x: stepX, y: stepY }).toEqual({
-        x: cellsThisTick * dx,
-        y: cellsThisTick * dy,
+        x: cellsThisTick * dx + 0,
+        y: cellsThisTick * dy + 0,
       });
       travelled += cellsThisTick;
     }

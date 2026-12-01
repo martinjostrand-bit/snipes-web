@@ -23,10 +23,11 @@ import { playOn as step } from "../play-on";
 // - The player steps on the first tick a direction is held, the previous wait is over and a
 //   move is possible (2.2, 2.10); after a step it waits 2 more ticks, or 1 if Space was held at
 //   that step. Staying put does not use up a step.
-// - Every shot in flight moves exactly one cell along its line per tick, until its next
-//   position is a wall or, for a diagonal shot, the straight position it tests first is
-//   (horizontal heading up, vertical heading down), which includes a corner gap (2.1, 2.5,
-//   2.10).
+// - Every shot in flight steps exactly one cell along its line on ticks 1, 3, 5, 6, 8, 10,
+//   11, ... after it appears (3 steps every 5 ticks, 36 cells/s; spec 2.5 v0.25, WP 16c) and
+//   stays put on the other ticks, until the position of a step is a wall or, for a diagonal
+//   shot, the straight position it tests first is (horizontal heading up, vertical heading
+//   down), which includes a corner gap (2.1, 2.5, 2.10).
 // - A shot fires on a tick a fire key is held, Space is not held and at least 13 ticks have
 //   passed since the last shot, unless a wall is where it would start; then it uses no time.
 //   It appears just outside the player's footprint (2.10), before or after this tick's step.
@@ -47,6 +48,11 @@ const STRAIGHT: [Axis, Axis][] = [
   [-1, 0],
   [1, 0],
 ];
+
+// Spec 2.5 (v0.25): whether a shot steps on the t-th tick after the tick it appeared on.
+function stepsOn(t: number): boolean {
+  return t > 0 && [0, 1, 3].includes(t % 5);
+}
 
 // Draws whole numbers in [0, n) from the seeded PRNG, so a script is the same on every run.
 function drawer(seed: number): (n: number) => number {
@@ -303,31 +309,48 @@ describe("2.5 Bullets: shot speed and fire rate over whole games (2.2, 4.3)", ()
       let stopped = 0;
       let refusedForSpace = 0;
       let refusedForWait = 0;
+      let stayed = 0;
+      // The ticks since each shot in flight appeared, by its place and direction.
+      let ages = new Map<string, number[]>();
 
       play(game, seed, TICKS, 20, (before, after, input, tick) => {
-        // Every shot in flight moves exactly one cell along its line, or stops at a wall.
+        // Every shot in flight steps one cell along its line when the 2.5 cycle says, or stops
+        // at a wall then; on the other ticks it stays where it is.
         const left = new Map<string, number>();
         const key = (s: { x: number; y: number; dx: number; dy: number }) =>
           `${s.x},${s.y},${s.dx},${s.dy}`;
+        const aged = new Map<string, number[]>();
+        const age = (k: string, n: number) =>
+          aged.set(k, [...(aged.get(k) ?? []), n]);
         for (const s of after.shots)
           left.set(key(s), (left.get(key(s)) ?? 0) + 1);
         for (const s of before.shots) {
-          if (shotBlocked(maze, s, s.dx, s.dy)) {
+          const was = ages.get(key(s))?.shift();
+          if (was === undefined) {
+            problems.push(`tick ${tick}: lost track of the shot at ${key(s)}`);
+            continue;
+          }
+          const now = was + 1;
+          if (stepsOn(now) && shotBlocked(maze, s, s.dx, s.dy)) {
             stopped++;
             continue;
           }
-          const next = {
-            ...wrap(maze, { x: s.x + s.dx, y: s.y + s.dy }),
-            dx: s.dx,
-            dy: s.dy,
-          };
+          const next = stepsOn(now)
+            ? {
+                ...wrap(maze, { x: s.x + s.dx, y: s.y + s.dy }),
+                dx: s.dx,
+                dy: s.dy,
+              }
+            : { x: s.x, y: s.y, dx: s.dx, dy: s.dy };
+          if (!stepsOn(now)) stayed++;
           const count = left.get(key(next)) ?? 0;
           if (count === 0) {
             problems.push(
-              `tick ${tick}: the shot at ${s.x},${s.y} going ${s.dx},${s.dy} did not move one cell on`,
+              `tick ${tick}: the shot at ${s.x},${s.y} going ${s.dx},${s.dy}, ${now} ticks after it appeared, did not ${stepsOn(now) ? "step one cell on" : "stay put"}`,
             );
           } else {
             left.set(key(next), count - 1);
+            age(key(next), now);
           }
         }
 
@@ -360,6 +383,8 @@ describe("2.5 Bullets: shot speed and fire rate over whole games (2.2, 4.3)", ()
             problems.push(`${what}, not just outside the player`);
           }
         }
+        for (const s of added) age(key(s), 0);
+        ages = aged;
         if (added.length > 0) {
           lastShot = tick;
           fired++;
@@ -378,10 +403,12 @@ describe("2.5 Bullets: shot speed and fire rate over whole games (2.2, 4.3)", ()
         }
       });
 
-      expect(problems).toEqual([]);
-      // Guards: plenty of shots, stopped by walls, held back by Space and by the wait.
+      expect(problems.slice(0, 20)).toEqual([]);
+      // Guards: plenty of shots, stopped by walls, held back by Space and by the wait, and
+      // staying put between steps.
       expect(fired).toBeGreaterThan(50);
       expect(stopped).toBeGreaterThan(50);
+      expect(stayed).toBeGreaterThan(50);
       expect(refusedForSpace).toBeGreaterThan(20);
       expect(refusedForWait).toBeGreaterThan(500);
     },

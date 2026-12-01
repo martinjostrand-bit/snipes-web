@@ -73,6 +73,13 @@ function shot(p: Point, dx: Axis, dy: Axis): Shot {
   return { x: p.x, y: p.y, dx, dy };
 }
 
+// Spec 2.5 (v0.25, WP 16c): the tick on which a shot takes its k-th step (k >= 1), counted
+// from the tick it appears: it steps on ticks 1, 3, 5, 6, 8, 10, 11, ... A shot put into a
+// state counts as one that appeared on the tick before.
+function tickOfStep(k: number): number {
+  return 5 * Math.floor((k - 1) / 3) + [1, 3, 5][(k - 1) % 3];
+}
+
 // A shot going right that enters the player's footprint on its `move`th move (1 or more).
 function atPlayer(player: Point, move = 1): Shot {
   return shot({ x: player.x - SHOT - (move - 1), y: player.y + 1 }, 1, 0);
@@ -145,7 +152,7 @@ function lastDeath(setup: Setup = {}, move = 1): LastDeath {
   const death = untilDeath(
     arena({ ...setup, lives: 1, snipeShots: [atPlayer(player, move)] }),
   );
-  expect(death.tick).toBe(move);
+  expect(death.tick).toBe(tickOfStep(move));
   expect(death.dead.lives).toBe(0);
   return death;
 }
@@ -196,9 +203,10 @@ describe("2.2 Player: the game is over at the end of the 120th tick after the la
   });
 
   it("counts the 120 ticks from the tick of the death, not from the start", () => {
-    // The shot enters the player's footprint on its 10th move: the player dies on tick 10.
+    // The shot enters the player's footprint on its 10th move. Spec 2.5 (v0.25, WP 16c): a
+    // shot steps on ticks 1, 3, 5, 6, 8, 10, 11, 13, 15, 16, ..., so the player dies on tick 16.
     const { dead, tick } = lastDeath({}, 10);
-    expect(tick).toBe(10);
+    expect(tick).toBe(16);
     const before = run(dead, OVER_TICKS - 1);
     expect(before.gameOver).toBe(false);
     expect(before.ticks).toBe(tick + OVER_TICKS - 1);

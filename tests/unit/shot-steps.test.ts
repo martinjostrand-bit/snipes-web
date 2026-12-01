@@ -32,6 +32,13 @@ import * as view from "../../src/render/view";
 // - Spec 3: after a second-step bounce the shot is drawn sliding from its old position to the
 //   first step's position; after a first-step bounce it is drawn where it is.
 //
+// Spec 2.5 (v0.25, WP 16c): a shot steps on ticks 1, 3, 5, 6, 8, 10, 11, ... after the tick it
+// appears (3 steps every 5 ticks) and does not move between; a bounce is one of its steps.
+// These tests are about steps, so `watch` and `watchSnipeShot` follow a shot step by step:
+// they check that it does not move or turn on the ticks between its steps, and give it and
+// the state after each step. A snipe's shot put into a state counts as one that appeared on
+// the tick before. Where a test needs a tick between steps, it says so.
+//
 // The shots in flight are `state.shots` and `state.snipeShots`, each with its position (`x`,
 // `y`, the top-left cell) and direction (`dx`, `dy`), as in the WP 08 and WP 16 tests. A
 // snipe's shot is put into the state as such plain data; a player's shot is fired by the
@@ -101,6 +108,22 @@ function dirOf(s: { readonly dx: number; readonly dy: number }): Dir {
 
 function look(s: Shot): Flying {
   return { ...where(s), dir: dirOf(s) };
+}
+
+// Spec 2.5 (v0.25): whether a shot steps on the t-th tick after the tick it appears, and the
+// tick of its k-th step (k >= 1).
+function stepsOn(t: number): boolean {
+  return t > 0 && [0, 1, 3].includes(t % 5);
+}
+
+function tickOfStep(k: number): number {
+  return 5 * Math.floor((k - 1) / 3) + [1, 3, 5][(k - 1) % 3];
+}
+
+// The tick, counted from 1 for the tick a player's shot is fired on as `watch` counts, on which
+// it takes its k-th step.
+function ticksFor(k: number): number {
+  return tickOfStep(k) + 1;
 }
 
 function at(maze: Grid, p: Point, dir: Dir): Flying {
@@ -310,17 +333,21 @@ function arena(setup: Setup): GameState {
 }
 
 interface Watched {
-  /** The player's shot after each tick from the one it was fired on, while it is there. */
+  /** The player's shot where it appeared, then after each of its steps, while it is there. */
   readonly path: Flying[];
-  /** The state after each tick, the first being the tick it was fired on. */
+  /** The state after the tick it was fired on, then after the tick of each of its steps;
+   * the last is the state after the tick it was gone on, if it is gone. */
   readonly states: GameState[];
-  /** The shot was gone before `limit` ticks had passed. */
+  /** The state after each tick, the first being the tick it was fired on. */
+  readonly ticks: GameState[];
+  /** The shot was gone before it had taken `limit` - 1 steps. */
   readonly ended: boolean;
 }
 
 // Holds the fire keys d on the first tick, then nothing, and follows the one shot fired until
-// it is gone or `limit` ticks have passed. `change`, if given, may change the state after a
-// tick.
+// it is gone or has taken `limit` - 1 steps, so that `path` has at most `limit` places.
+// `change`, if given, may change the state after a tick (counted from 1, the firing tick). On
+// the ticks between its steps the shot must be where it was, going the same way (2.5).
 function watch(
   state: GameState,
   d: Dir,
@@ -331,37 +358,58 @@ function watch(
 ): Watched {
   const limit = options.limit ?? 400;
   const states: GameState[] = [];
+  const ticks: GameState[] = [];
   const path: Flying[] = [];
   let s = state;
-  for (let tick = 1; tick <= limit; tick++) {
+  for (let tick = 1; path.length < limit; tick++) {
     s = step(s, tick === 1 ? fire(d) : NO_INPUT);
     if (options.change) s = options.change(s, tick);
-    states.push(s);
+    ticks.push(s);
     expect(s.shots.length, `tick ${tick}`).toBeLessThanOrEqual(1);
+    const due = tick === 1 || stepsOn(tick - 1);
     if (s.shots.length === 0) {
       expect(tick, "no shot was fired").toBeGreaterThan(1);
-      return { path, states, ended: true };
+      states.push(s);
+      return { path, states, ticks, ended: true };
     }
-    path.push(look(s.shots[0]));
+    const now = look(s.shots[0]);
+    if (due) {
+      path.push(now);
+      states.push(s);
+    } else {
+      expect(now, `tick ${tick}, between steps`).toEqual(path[path.length - 1]);
+    }
   }
-  return { path, states, ended: false };
+  return { path, states, ticks, ended: false };
 }
 
-// Steps a game with no input and follows its one snipe's shot until it is gone or `limit`
-// ticks have passed: the shot after each tick, and the states.
+// Steps a game with no input and follows its one snipe's shot, which appeared on the tick
+// before, until it is gone or has taken `limit` steps: the shot after each step, and the
+// states after the tick of each step (and of the tick it is gone on). On the ticks between
+// its steps it must be where it was, going the same way (2.5).
 function watchSnipeShot(
   state: GameState,
   limit = 40,
 ): { path: Flying[]; states: GameState[] } {
   const path: Flying[] = [];
   const states: GameState[] = [];
+  let last = state.snipeShots.map(look)[0];
   let s = state;
-  for (let tick = 1; tick <= limit; tick++) {
+  for (let tick = 1; path.length < limit; tick++) {
     s = step(s, NO_INPUT);
-    states.push(s);
     expect(s.snipeShots.length, `tick ${tick}`).toBeLessThanOrEqual(1);
-    if (s.snipeShots.length === 0) break;
-    path.push(look(s.snipeShots[0]));
+    if (s.snipeShots.length === 0) {
+      states.push(s);
+      break;
+    }
+    const now = look(s.snipeShots[0]);
+    if (stepsOn(tick)) {
+      path.push(now);
+      states.push(s);
+    } else {
+      expect(now, `tick ${tick}, between steps`).toEqual(last);
+    }
+    last = now;
   }
   return { path, states };
 }
@@ -407,8 +455,8 @@ function rngFor(n: number): Rng {
 
 // --- The places the tests use --------------------------------------------------------------
 
-// The player in an open 240 x 240 field at P; a shot it fires d is at Q = q(d) after the tick
-// it is fired on and K more, so path[K] is Q, and the walls of a test are around Q.
+// The player in an open 240 x 240 field at P; a shot it fires d is at Q = q(d) after K steps,
+// so path[K] is Q, and the walls of a test are around Q.
 const SIZE = 240;
 const P = { x: 100, y: 100 };
 const K = 8;
@@ -606,7 +654,7 @@ describe("2.5 Bullets: which straight step a diagonal shot tests first", () => {
         const begin = arena({ maze, player: P, skill: "A1" });
         const watched = watch(begin, d, { limit: K + 4 });
         for (let t = 0; t <= K; t++) {
-          expect(watched.path[t], `${name}, tick ${t + 1}`).toEqual(
+          expect(watched.path[t], `${name}, step ${t}`).toEqual(
             at(maze, plus(spawnFor(P, d), d, t), d),
           );
         }
@@ -769,10 +817,11 @@ describe("2.5 Bullets: a bouncing shot reverses only the blocked step's directio
   );
 });
 
-describe("2.5 Bullets / 2.10 Sizes: corners and corner gaps take two bounces on consecutive ticks", () => {
+// Spec 2.5 (v0.25, WP 16c): two bounces on consecutive steps (WP 16b: consecutive ticks).
+describe("2.5 Bullets / 2.10 Sizes: corners and corner gaps take two bounces on consecutive steps", () => {
   // The shot's footprint at Q touches both walls. A corner's walls run 10 cells past it; a
   // corner gap is two wall cells that touch at a corner.
-  // [direction, after the first tick, after the second tick, after the third tick], as the
+  // [direction, after the first step, after the second step, after the third step], as the
   // offset from Q and the direction.
   const EXPECTED: [name: string, d: Dir, ticks: [offset: Point, dir: Dir][]][] =
     [
@@ -834,7 +883,7 @@ describe("2.5 Bullets / 2.10 Sizes: corners and corner gaps take two bounces on 
           );
           expect(path[K], `${name}, N = ${n}`).toEqual(at(maze, p, d));
           ticks.forEach(([offset, dir], i) => {
-            expect(path[K + 1 + i], `${name}, N = ${n}, tick ${i + 1}`).toEqual(
+            expect(path[K + 1 + i], `${name}, N = ${n}, step ${i + 1}`).toEqual(
               at(maze, { x: p.x + offset.x, y: p.y + offset.y }, dir),
             );
           });
@@ -843,7 +892,7 @@ describe("2.5 Bullets / 2.10 Sizes: corners and corner gaps take two bounces on 
     );
 
     it.each(EXPECTED)(
-      `heading %s into ${place} with one bounce left, the second tick stops it`,
+      `heading %s into ${place} with one bounce left, the second step stops it`,
       (name, d, ticks) => {
         const p = q(d);
         const maze = grid(SIZE, SIZE, walls(p, d));
@@ -1170,11 +1219,11 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
       const maze = grid(SIZE, SIZE, diagonalOnlyWall(p, d));
       const spot = boxAtFirstStep(p, d);
       const begin = arena({ maze, player: P, rng: rngFor(MOST) });
-      // The player moves there after the tick before the bounce.
+      // The player moves there after the tick of the step before the bounce.
       const watched = watch(begin, d, {
         limit: K + 4,
         change: (s, tick) =>
-          tick === K + 1 ? { ...s, player: { ...s.player, ...spot } } : s,
+          tick === ticksFor(K) ? { ...s, player: { ...s.player, ...spot } } : s,
       });
       expect(watched.path[K], name).toEqual(at(maze, p, d));
       expect(watched.states[K].lives, name).toBe(begin.lives);
@@ -1204,15 +1253,16 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
       const watched = watch(begin, d, {
         limit: K + 4,
         change: (s, tick) =>
-          tick === K + 1 ? { ...s, player: { ...s.player, ...spot } } : s,
+          tick === ticksFor(K) ? { ...s, player: { ...s.player, ...spot } } : s,
       });
       expect(watched.path[K], name).toEqual(at(maze, p, d));
       // The bounce: the shot stays, and the player it covers is not hit.
       expect(watched.path[K + 1], name).toEqual(at(maze, p, turnedFirst(d)));
       expect(watched.states[K + 1].lives, name).toBe(begin.lives);
       expect(watched.states[K + 1].respawn, name).toBe(0);
-      // The next tick it hits the player where it stands.
-      const hit = watched.states[K + 2];
+      // The next tick it hits the player where it stands, whether or not a step is due then
+      // (2.5, v0.25: hits are found in the first stage of every tick).
+      const hit = watched.ticks[ticksFor(K + 1)];
       expect(hit.lives, name).toBe(begin.lives - 1);
       expect(hit.respawn, name).toBeGreaterThan(0);
       expect(hit.shots, name).toEqual([]);
@@ -1301,7 +1351,7 @@ describe("2.5 Bullets: straight shots are unchanged", () => {
   );
 
   it.each(["A1", "Z1"])(
-    "a snipe's straight shot at %s steps one cell a tick and stops at the first wall",
+    "a snipe's straight shot at %s steps one cell at a time and stops at the first wall",
     (skill) => {
       for (const [name, d] of STRAIGHTS) {
         const p = q(d);
@@ -1352,11 +1402,11 @@ describe("3 Presentation: Motion — a bounced shot is drawn where the bounce le
       const long = horizontalFirst(d) ? rowWall(p, d) : columnWall(p, d);
       for (const walls of [diagonalOnlyWall(p, d), long]) {
         const maze = grid(SIZE, SIZE, walls);
-        const { states } = watch(
+        const { states, ticks } = watch(
           arena({ maze, player: P, rng: rngFor(MOST) }),
           d,
           {
-            limit: K + 3,
+            limit: K + 4,
           },
         );
         const bounce = states[K + 1];
@@ -1364,29 +1414,37 @@ describe("3 Presentation: Motion — a bounced shot is drawn where the bounce le
         expect(look(bounce.shots[0]), name).toEqual(
           at(maze, first, turnedSecond(d)),
         );
-        for (const alpha of ALPHAS) {
-          expectNear(
-            maze,
-            drawnShot(bounce, alpha),
-            {
-              x: p.x + (first.x - p.x) * alpha,
-              y: p.y + (first.y - p.y) * alpha,
-            },
-            `${name} at ${alpha}`,
-          );
+        // Spec 3 (v0.25): it slides evenly over the ticks until its next step is due. The
+        // ticks are counted from the firing tick, ticks[0].
+        const from = tickOfStep(K + 1);
+        const span = tickOfStep(K + 2) - from;
+        for (let j = 0; j < span; j++) {
+          for (const alpha of ALPHAS) {
+            const progress = (j + alpha) / span;
+            expectNear(
+              maze,
+              drawnShot(ticks[from + j], alpha),
+              {
+                x: p.x + (first.x - p.x) * progress,
+                y: p.y + (first.y - p.y) * progress,
+              },
+              `${name}, ${j} ticks after the bounce at ${alpha}`,
+            );
+          }
         }
-        // On the next tick it slides on from there in its new direction.
+        // On its next step it slides on from there in its new direction.
         const next = states[K + 2];
+        const nextSpan = tickOfStep(K + 3) - tickOfStep(K + 2);
         for (const alpha of ALPHAS) {
           const turned = turnedSecond(d);
           expectNear(
             maze,
             drawnShot(next, alpha),
             {
-              x: first.x + turned[0] * alpha,
-              y: first.y + turned[1] * alpha,
+              x: first.x + (turned[0] * alpha) / nextSpan,
+              y: first.y + (turned[1] * alpha) / nextSpan,
             },
-            `${name}, the next tick at ${alpha}`,
+            `${name}, the next step at ${alpha}`,
           );
         }
       }
@@ -1404,7 +1462,7 @@ describe("3 Presentation: Motion — a bounced shot is drawn where the bounce le
       x: target.x - K - PLAYER,
       y: target.y + K + SHOT,
     });
-    const { states } = watch(
+    const { states, ticks } = watch(
       arena({ maze, player, rng: rngFor(MOST) }),
       UP_RIGHT,
       { limit: K + 3 },
@@ -1412,13 +1470,18 @@ describe("3 Presentation: Motion — a bounced shot is drawn where the bounce le
     expect(look(states[K].shots[0])).toEqual({ ...target, dir: UP_RIGHT });
     const bounce = states[K + 1];
     expect(look(bounce.shots[0])).toEqual({ x: 0, y: 20, dir: DOWN_RIGHT });
-    for (const alpha of ALPHAS) {
-      expectNear(
-        maze,
-        drawnShot(bounce, alpha),
-        { x: 63 + alpha, y: 20 },
-        `at ${alpha}`,
-      );
+    // Over the ticks until its next step is due (spec 3, v0.25).
+    const from = tickOfStep(K + 1);
+    const span = tickOfStep(K + 2) - from;
+    for (let j = 0; j < span; j++) {
+      for (const alpha of ALPHAS) {
+        expectNear(
+          maze,
+          drawnShot(ticks[from + j], alpha),
+          { x: 63 + (j + alpha) / span, y: 20 },
+          `${j} ticks after the bounce at ${alpha}`,
+        );
+      }
     }
   });
 
@@ -1427,7 +1490,7 @@ describe("3 Presentation: Motion — a bounced shot is drawn where the bounce le
     (name, d) => {
       const p = q(d);
       const maze = grid(SIZE, SIZE, [...rowWall(p, d), ...columnWall(p, d)]);
-      const { states } = watch(
+      const { states, ticks } = watch(
         arena({ maze, player: P, rng: rngFor(MOST) }),
         d,
         {
@@ -1436,8 +1499,17 @@ describe("3 Presentation: Motion — a bounced shot is drawn where the bounce le
       );
       const bounce = states[K + 1];
       expect(look(bounce.shots[0]), name).toEqual(at(maze, p, turnedFirst(d)));
-      for (const alpha of ALPHAS) {
-        expectNear(maze, drawnShot(bounce, alpha), p, `${name} at ${alpha}`);
+      // On every tick until its next step (spec 3, v0.25).
+      const from = tickOfStep(K + 1);
+      for (let j = from; j < tickOfStep(K + 2); j++) {
+        for (const alpha of ALPHAS) {
+          expectNear(
+            maze,
+            drawnShot(ticks[j], alpha),
+            p,
+            `${name}, tick ${j} at ${alpha}`,
+          );
+        }
       }
     },
   );

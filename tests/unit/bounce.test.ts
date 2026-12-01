@@ -31,6 +31,10 @@ import { playOn as step } from "../play-on";
 //   bounce stays put and reverses both directions at a corner, a corner gap or a wall end.)
 // - A shot that has bounced hits the player in play, who comes last in the order of 2.5, and
 //   kills it (2.2): `state.lives` drops by one and `state.respawn` is above 0.
+// - Spec 2.5 (v0.25, WP 16c): a shot steps on ticks 1, 3, 5, 6, 8, 10, 11, ... after the tick
+//   it appears (3 steps every 5 ticks) and does not move between; a bounce is one of its steps
+//   and does not change the cycle. The test's model gives a flight step by step; `watch` checks
+//   that the shot does not move or turn between steps and gives its steps too.
 //
 // The games have no hives, snipes or ghosts unless a test says so, so nothing else draws from
 // the PRNG.
@@ -182,9 +186,9 @@ function stepAt(
   return { kind: "move", next: { ...wrapped(maze, plus(p, d)), dir: d } };
 }
 
-// Where a shot that starts at `start` going d with n bounces is on each tick, from the tick
-// it appears to the last tick before it disappears at a wall, or its first `limit` ticks.
-// Nothing else is in its way.
+// Where a shot that starts at `start` going d with n bounces is after each of its steps, from
+// where it appears to its last place before it disappears at a wall, or its first `limit`
+// places. Nothing else is in its way.
 function model(
   maze: Grid,
   start: Point,
@@ -207,6 +211,32 @@ function model(
 
 function bounces(path: readonly Flying[]): number {
   return path.filter((p, i) => i > 0 && !same(p.dir, path[i - 1].dir)).length;
+}
+
+// Spec 2.5 (v0.25): whether a shot steps on the t-th tick after the tick it appears, how many
+// steps it has taken by then, and the tick of its k-th step (k >= 1).
+function stepsOn(t: number): boolean {
+  return t > 0 && [0, 1, 3].includes(t % 5);
+}
+
+function stepsBy(t: number): number {
+  return 3 * Math.floor(t / 5) + [0, 1, 1, 2, 2][t % 5];
+}
+
+function tickOfStep(k: number): number {
+  return 5 * Math.floor((k - 1) / 3) + [1, 3, 5][(k - 1) % 3];
+}
+
+// The ticks `watch` must run, the firing tick included, to see a shot's k-th step.
+function ticksFor(k: number): number {
+  return tickOfStep(k) + 1;
+}
+
+// A flight given step by step (the model's), as it is after each tick from the tick it
+// appears until it disappears on the step after its last.
+function perTick(steps: readonly Flying[]): Flying[] {
+  const gone = tickOfStep(steps.length);
+  return range(0, gone - 1).map((t) => steps[stepsBy(t)]);
 }
 
 // --- The PRNG ------------------------------------------------------------------------------
@@ -305,6 +335,8 @@ function arena(setup: Setup): GameState {
 interface Watched {
   /** The shot after each tick from the one it was fired on, while it is there. */
   readonly path: Flying[];
+  /** The shot where it appeared and after each of its steps (2.5), while it is there. */
+  readonly steps: Flying[];
   /** The state after each tick, the first being the tick it was fired on. */
   readonly states: GameState[];
   /** The shot was gone before `limit` ticks had passed. */
@@ -313,7 +345,8 @@ interface Watched {
 
 // Holds the fire keys d on the first tick, then nothing (or `keys(tick)` from the second tick
 // on), and follows the one shot fired until it is gone or `limit` ticks have passed.
-// `change`, if given, may change the state after a tick.
+// `change`, if given, may change the state after a tick. On the ticks between its steps the
+// shot must be where it was, going the same way (2.5, v0.25).
 function watch(
   state: GameState,
   d: Dir,
@@ -334,11 +367,21 @@ function watch(
     expect(s.shots.length, `tick ${tick}`).toBeLessThanOrEqual(1);
     if (s.shots.length === 0) {
       expect(tick, "no shot was fired").toBeGreaterThan(1);
-      return { path, states, ended: true };
+      return { path, steps: stepsOf(path), states, ended: true };
     }
-    path.push({ ...where(s.shots[0]), dir: dirOf(s.shots[0]) });
+    const now = { ...where(s.shots[0]), dir: dirOf(s.shots[0]) };
+    if (tick > 1 && !stepsOn(tick - 1)) {
+      expect(now, `tick ${tick}, between steps`).toEqual(path[path.length - 1]);
+    }
+    path.push(now);
   }
-  return { path, states, ended: false };
+  return { path, steps: stepsOf(path), states, ended: false };
+}
+
+// The places of a flight followed tick by tick on the ticks of its steps, and where it
+// appeared.
+function stepsOf(path: readonly Flying[]): Flying[] {
+  return path.filter((_, t) => t === 0 || stepsOn(t));
 }
 
 // A corridor 200 cells long, open from row 1 to row 8, with walls on rows 0 and 9: a shot
@@ -540,7 +583,7 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
     expect([...counts].sort((a, b) => a - b)).toEqual(range(1, MOST));
   });
 
-  it("follows its path exactly: N bounces, each on its own tick, then it stops at the next wall", () => {
+  it("follows its path exactly: N bounces, each on its own step, then it stops at the next wall", () => {
     for (let b = 0; b < 8; b++) {
       for (const r of [low(b), high(b)]) {
         const watched = watch(
@@ -549,8 +592,12 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
         );
         const n = bounces(watched.path);
         expect(watched.ended).toBe(true);
-        expect(watched.path, `eighth ${b}, ${n} bounces`).toEqual(
+        expect(watched.steps, `eighth ${b}, ${n} bounces`).toEqual(
           model(corridor, CORRIDOR_SHOT, DOWN_RIGHT, n),
+        );
+        // WP 16c: and tick by tick, it stays put between steps.
+        expect(watched.path, `eighth ${b}, ${n} bounces`).toEqual(
+          perTick(model(corridor, CORRIDOR_SHOT, DOWN_RIGHT, n)),
         );
       }
     }
@@ -572,9 +619,9 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
   it("with no bounces left it stops at the next wall, also at a corner gap", () => {
     // Fired down-right, the shot bounces off a horizontal wall at Q, on its first step, to go
     // up-right, and meets a corner gap at Q2. With N = 1 it stops there. With N = 2 it
-    // bounces there on its first step, to go up-left, and stops on the next tick, its second
-    // step being blocked. With N = 3 that second step bounces too: it ends that tick one cell
-    // left of Q2 going down-left, and stops at the horizontal wall.
+    // bounces there on its first step, to go up-left, and stops on its next step, its second
+    // straight step being blocked. With N = 3 that second step bounces too: it ends that step
+    // one cell left of Q2 going down-left, and stops at the horizontal wall.
     const d = DOWN_RIGHT;
     const start = spawnFor(P, d);
     const q = plus(start, d, K);
@@ -596,7 +643,8 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
       const n = i + 1;
       const watched = watch(arena({ maze, player: P, rng: rngFor(n) }), d);
       expect(watched.ended, `N = ${n}`).toBe(true);
-      expect(watched.path, `N = ${n}`).toEqual(expected);
+      expect(watched.steps, `N = ${n}`).toEqual(expected);
+      expect(watched.path, `N = ${n}`).toEqual(perTick(expected));
     }
   });
 
@@ -632,7 +680,7 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
       expect(a.shots).toEqual([]);
       expect(b.shots).toEqual([]);
       const whole = model(corridor, CORRIDOR_SHOT, DOWN_RIGHT, n);
-      expect(path).toEqual(whole.slice(5));
+      expect(path).toEqual(perTick(whole).slice(5));
     }
   });
 });
@@ -644,15 +692,15 @@ describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
       for (const [name, d] of DIAGONALS) {
         const { start, q, maze } = layout(kind, d);
         const begin = arena({ maze, player: P, rng: rngFor(MOST) });
-        const { states, path } = watch(begin, d, { limit: K + 3 });
+        const { states, steps } = watch(begin, d, { limit: ticksFor(K + 2) });
         for (let t = 0; t <= K; t++) {
-          expect(path[t], `${name}, tick ${t + 1}`).toEqual({
+          expect(steps[t], `${name}, step ${t}`).toEqual({
             ...plus(start, d, t),
             dir: d,
           });
         }
-        expect(path[K + 1], `${name}: the bounce`).toEqual(kind.after(q, d));
-        expect(path[K + 2], `${name}: after the bounce`).toEqual(
+        expect(steps[K + 1], `${name}: the bounce`).toEqual(kind.after(q, d));
+        expect(steps[K + 2], `${name}: after the bounce`).toEqual(
           model(maze, start, d, MOST, K + 3)[K + 2],
         );
         for (const s of states) expect(s.lives).toBe(begin.lives);
@@ -666,11 +714,11 @@ describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
       for (const kind of [ROW, CORNER]) {
         for (const [name, d] of DIAGONALS) {
           const { q, maze } = layout(kind, d);
-          const { path } = watch(arena({ maze, player: P, skill }), d, {
-            limit: K + 3,
+          const { steps } = watch(arena({ maze, player: P, skill }), d, {
+            limit: ticksFor(K + 2),
           });
-          expect(path[K], `${kind.name}, ${name}`).toEqual({ ...q, dir: d });
-          expect(path[K + 1], `${kind.name}, ${name}`).toEqual(
+          expect(steps[K], `${kind.name}, ${name}`).toEqual({ ...q, dir: d });
+          expect(steps[K + 1], `${kind.name}, ${name}`).toEqual(
             kind.after(q, d),
           );
         }
@@ -679,15 +727,15 @@ describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
   );
 
   it.each(BACK_KINDS.map((k) => [k.name, k] as const))(
-    "at %s, it bounces on two ticks and comes back the way it came, one cell aside heading up",
+    "at %s, it bounces on two steps in a row and comes back the way it came, one cell aside heading up",
     (_, kind) => {
       for (const [name, d] of DIAGONALS) {
         const { start, q, maze } = layout(kind, d);
-        const { path } = watch(
+        const { steps: path } = watch(
           arena({ maze, player: P, rng: rngFor(MOST) }),
           d,
           {
-            limit: 2 * K + 4,
+            limit: ticksFor(2 * K + 3),
           },
         );
         const back = opposite(d);
@@ -718,10 +766,10 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
       for (const [name, d] of DIAGONALS) {
         const { maze } = layout(kind, d);
         const begin = arena({ maze, player: P, rng: rngFor(MOST) });
-        // The shot bounces on two ticks and is back next to the player after 2K + 3 ticks, and
-        // enters its footprint on the next tick. On that tick the player holds a movement key
-        // and a fire key.
-        const hit = 2 * K + 4;
+        // The shot bounces on two steps and is back next to the player after 2K + 2 steps, and
+        // enters its footprint on the next. On the tick of that step (2.5, v0.25) the player
+        // holds a movement key and a fire key.
+        const hit = ticksFor(2 * K + 3);
         const { states } = watch(begin, d, {
           limit: hit + 2,
           keys: (tick) =>
@@ -748,7 +796,7 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
     const d = DOWN_LEFT;
     const { maze } = layout(CORNER, d);
     const begin = arena({ maze, player: P, skill, rng: rngFor(MOST) });
-    const hit = 2 * K + 4;
+    const hit = ticksFor(2 * K + 3);
     const { states } = watch(begin, d, { limit: hit + 1 });
     expect(states.length, "the shot stopped too early").toBe(hit);
     expect(states[hit - 2].lives).toBe(begin.lives);
@@ -758,7 +806,7 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
 
   it("does not hit a player out of play, and flies on through where it is", () => {
     // A room whose walls are its top row and left column. The shot goes down-right into the
-    // corner, bounces there on two ticks, comes back up-left through the player's place and,
+    // corner, bounces there on two steps, comes back up-left through the player's place and,
     // with N = 2, stops at the opposite corner. The player is out of play from the tick after
     // it fired.
     const room = createGrid(40, 40, ({ x, y }) =>
@@ -773,7 +821,7 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
       change: (s, tick) => (tick === 1 ? { ...s, respawn: 200 } : s),
     });
     expect(watched.ended).toBe(true);
-    expect(watched.path).toEqual(expected);
+    expect(watched.steps).toEqual(expected);
     for (const s of watched.states) expect(s.lives).toBe(begin.lives);
   });
 });
@@ -793,7 +841,7 @@ describe("2.5 Bullets: only the player's diagonal shots bounce", () => {
         const begin = arena({ maze: room, player: at, skill });
         const watched = watch(begin, d);
         expect(watched.ended, name).toBe(true);
-        expect(watched.path, name).toEqual(
+        expect(watched.steps, name).toEqual(
           model(room, spawnFor(at, d), d, MOST),
         );
         expect(bounces(watched.path), name).toBe(0);
@@ -809,12 +857,12 @@ describe("2.5 Bullets: only the player's diagonal shots bounce", () => {
         for (const [name, d] of DIAGONALS) {
           const { start, q, maze } = layout(kind, d);
           const begin = arena({ maze, player: P, skill });
-          const watched = watch(begin, d, { limit: K + 3 });
+          const watched = watch(begin, d, { limit: ticksFor(K + 2) });
           expect(watched.ended, `${kind.name}, ${name}`).toBe(true);
-          expect(watched.path, `${kind.name}, ${name}`).toEqual(
+          expect(watched.steps, `${kind.name}, ${name}`).toEqual(
             model(maze, start, d, 0),
           );
-          expect(watched.path[K], `${kind.name}, ${name}`).toEqual({
+          expect(watched.steps[K], `${kind.name}, ${name}`).toEqual({
             ...q,
             dir: d,
           });
@@ -850,13 +898,16 @@ describe("2.5 Bullets: only the player's diagonal shots bounce", () => {
       const drawn = state.rng;
       state = { ...state, snipes: [] };
       const path: Flying[] = [look(state.snipeShots[0])];
-      for (let tick = 0; tick < 40 && state.snipeShots.length > 0; tick++) {
+      for (let tick = 0; tick < 60 && state.snipeShots.length > 0; tick++) {
         state = step(state, NO_INPUT);
         path.push(...state.snipeShots.map(look));
         expect(state.rng).toEqual(drawn);
       }
       expect(state.snipeShots).toEqual([]);
-      expect(path).toEqual(model(maze, { x: 105, y: 103 }, DOWN_RIGHT, 0));
+      // Tick by tick, on the 2.5 cycle (v0.25).
+      expect(path).toEqual(
+        perTick(model(maze, { x: 105, y: 103 }, DOWN_RIGHT, 0)),
+      );
       expect(path[path.length - 1]).toEqual({
         x: 112,
         y: 110,

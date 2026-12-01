@@ -363,6 +363,8 @@ interface Hunt {
   readonly hitRuns: number[][];
   /** For each destroyed hive, the shots fired at it until it went. */
   readonly shotsFired: number[];
+  /** For each destroyed hive, the player's shots still in flight when it went. */
+  readonly inFlight: number[];
   /** Snipes spawned by the end of the hunt, and after another minute with no hive. */
   readonly snipesAtEnd: number;
   readonly snipesLater: number;
@@ -372,6 +374,23 @@ interface Hunt {
 // Walks to each hive in turn, along the shortest way that touches no hive, and fires at it
 // from a spot where every shot hits it, until it is destroyed. Then waits a minute. The
 // snipes are removed as they appear, before their first step, so none gets in the way.
+// How many of the player's shots `after` has that are not a shot of `before` moved on by one
+// cell or left where it was: the shots fired this tick. Spec 2.5 (v0.25, WP 16c): a shot steps
+// on ticks 1, 3, 5, 6, 8, 10, 11, ... after it appears, so not on every tick.
+function newShots(
+  maze: Grid,
+  before: GameState["shots"],
+  after: GameState["shots"],
+): number {
+  const flown = new Set(
+    before.flatMap((s) => [
+      key(wrap(maze, { x: s.x + s.dx, y: s.y + s.dy })) + `,${s.dx},${s.dy}`,
+      key(s) + `,${s.dx},${s.dy}`,
+    ]),
+  );
+  return after.filter((s) => !flown.has(key(s) + `,${s.dx},${s.dy}`)).length;
+}
+
 function hunt(seed: number, skill: string): Hunt {
   let state = createGame(seed, skill);
   const { maze } = state;
@@ -379,6 +398,7 @@ function hunt(seed: number, skill: string): Hunt {
   const fits = playerFits(maze);
   const hitRuns: number[][] = [];
   const shotsFired: number[] = [];
+  const inFlight: number[] = [];
   const hives = state.hives.length;
   let tick = 0;
   let spawned = 0;
@@ -432,9 +452,12 @@ function hunt(seed: number, skill: string): Hunt {
     while (tick < stop) {
       const before = state;
       advance(input(0, 0, spot.dx, spot.dy));
-      if (state.shots.length > before.shots.length) fired++;
+      fired += newShots(maze, before.shots, state.shots);
       const now = state.hives.find((h) => same(h, aim));
-      if (now === undefined) break;
+      if (now === undefined) {
+        inFlight.push(state.shots.length);
+        break;
+      }
       const was = before.hives.find((h) => same(h, aim));
       if (was !== undefined && now.hits !== was.hits) run.push(now.hits);
       // The other hives take no hits.
@@ -468,6 +491,7 @@ function hunt(seed: number, skill: string): Hunt {
     destroyed: hitRuns.length,
     hitRuns,
     shotsFired,
+    inFlight,
     snipesAtEnd,
     snipesLater: state.snipes.length,
     spawnedDuringHunt,
@@ -553,11 +577,11 @@ describe("2.3 Hives / 6.2 Invariants: hunting down every hive", () => {
       expect(result.hives).toBe(HIVES[digitOf(skill) - 1]);
       expect(result.destroyed).toBe(result.hives);
       // Every hive survived 19 hits, taken one shot at a time, and the 20th shot destroyed it.
+      // Spec 2.5 (v0.25, WP 16c): shots fly at 36 cells/s, so more shots than 20 may have been
+      // fired when the 20th hits; those are still in flight.
       const nineteen = Array.from({ length: HITS - 1 }, (_, i) => i + 1);
       for (const run of result.hitRuns) expect(run).toEqual(nineteen);
-      expect(result.shotsFired).toEqual(
-        new Array<number>(result.hives).fill(HITS),
-      );
+      expect(result.shotsFired).toEqual(result.inFlight.map((n) => HITS + n));
       // The hives spawned while they lived; no hive is left to spawn more.
       expect(result.spawnedDuringHunt).toBeGreaterThan(0);
       expect(result.snipesLater).toBe(result.snipesAtEnd);

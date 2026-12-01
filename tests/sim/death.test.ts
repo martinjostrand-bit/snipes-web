@@ -131,19 +131,20 @@ function inputLog(seed: number, ticks: number): InputState[] {
 }
 
 // Shots of `after` (the player's or the snipes') that are not a shot of `before` moved on by
-// one cell: the ones that appeared this tick.
+// one cell or left where it was: the ones that appeared this tick. Spec 2.5 (v0.25, WP 16c): a
+// shot steps on ticks 1, 3, 5, 6, 8, 10, 11, ... after it appears, so not on every tick.
 function appeared<S extends Point & { dx: number; dy: number }>(
   maze: Grid,
   before: readonly S[],
   after: readonly S[],
 ): S[] {
-  const moved = new Set(
-    before.map(
-      (s) =>
-        `${mod(s.x + s.dx, maze.width)},${mod(s.y + s.dy, maze.height)},${s.dx},${s.dy}`,
-    ),
+  const flown = new Set(
+    before.flatMap((s) => [
+      `${mod(s.x + s.dx, maze.width)},${mod(s.y + s.dy, maze.height)},${s.dx},${s.dy}`,
+      `${s.x},${s.y},${s.dx},${s.dy}`,
+    ]),
   );
-  return after.filter((s) => !moved.has(`${s.x},${s.y},${s.dx},${s.dy}`));
+  return after.filter((s) => !flown.has(`${s.x},${s.y},${s.dx},${s.dy}`));
 }
 
 interface Watch {

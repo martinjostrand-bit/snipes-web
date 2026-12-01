@@ -12,16 +12,20 @@ import {
 // Spec 2.4, 2.5, 2.6, 2.10, 4.3, 6.2 and 9.1 WP 16: bouncing diagonal shots in whole games,
 // run headless from a seed, a skill level and scripted input.
 //
-// Every tick, every shot in flight is accounted for. A player's shot (`state.shots`) either
-// moved one cell along its direction (`dx`, `dy`) from where it was, its next step being open
-// (2.10); or bounced as 2.5 says (v0.24, WP 16b): it is diagonal, and its first straight step
-// (horizontal heading up, vertical heading down) was blocked, so it is where it was with that
-// step's direction reversed, or its second was, so it is at the first step's position with
-// the other direction reversed; or it is new, just outside the player's footprint in its
-// direction (2.10). No shot bounces more than 8 times. A snipe's shot (`state.snipeShots`)
-// either moved on along its direction or is new, just outside a snipe's footprint in the
-// snipe's direction (2.4): it never bounces. No cell covered by a shot is a wall (6.2). At
-// letters without bouncing, no shot bounces. The same seed and input log give the same game.
+// Every tick, every shot in flight is accounted for. Spec 2.5 (v0.25, WP 16c): a shot steps on
+// ticks 1, 3, 5, 6, 8, 10, 11, ... after the tick it appears, bounces included, and on the
+// other ticks it is where it was. On a tick its step is due, a player's shot (`state.shots`)
+// either moved one cell along its direction (`dx`, `dy`) from where it was, its next step
+// being open (2.10); or bounced as 2.5 says (v0.24, WP 16b): it is diagonal, and its first
+// straight step (horizontal heading up, vertical heading down) was blocked, so it is where it
+// was with that step's direction reversed, or its second was, so it is at the first step's
+// position with the other direction reversed. Otherwise it is new, just outside the player's
+// footprint in its direction (2.10). No shot bounces more than 8 times. A snipe's shot
+// (`state.snipeShots`) either stepped on along its direction or stayed put, as the cycle
+// says, or is new, just outside a snipe's footprint in the snipe's direction or one-eighth of
+// a turn from it (2.4, 6.2, v0.25): it never bounces. No cell covered by a shot is a wall
+// (6.2). At letters without bouncing, no shot bounces. The same seed and input log give the
+// same game.
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
@@ -60,6 +64,28 @@ function plus(p: Point, [dx, dy]: Dir): Point {
 
 function at(a: Point, b: Point): boolean {
   return a.x === b.x && a.y === b.y;
+}
+
+// The 8 directions clockwise on the screen, and the one k eighths of a turn from d.
+const CLOCKWISE: readonly Dir[] = [
+  UP,
+  UP_RIGHT,
+  RIGHT,
+  DOWN_RIGHT,
+  DOWN,
+  DOWN_LEFT,
+  LEFT,
+  UP_LEFT,
+];
+
+function rotate(d: Dir, k: number): Dir {
+  const i = CLOCKWISE.findIndex((c) => c[0] === d[0] && c[1] === d[1]);
+  return CLOCKWISE[(((i + k) % 8) + 8) % 8];
+}
+
+// Spec 2.5 (v0.25): whether a shot steps on the t-th tick after the tick it appeared on.
+function stepsOn(t: number): boolean {
+  return t > 0 && [0, 1, 3].includes(t % 5);
 }
 
 function dirOf(s: { readonly dx: number; readonly dy: number }): Dir {
@@ -173,6 +199,12 @@ interface Watch {
   readonly kinds: Map<string, number>;
   /** The bounces of each player's shot in flight, in the order of `state.shots`. */
   counts: number[];
+  /** The ticks since each shot in flight appeared, in the order of `state.shots` and of
+   * `state.snipeShots`. */
+  ages: number[];
+  snipeAges: number[];
+  /** Shots that stayed put on a tick their step was not due. */
+  stayed: number;
   most: number;
   diagonalShots: number;
 }
@@ -192,29 +224,49 @@ function check(
     }
   };
   const counts: number[] = [];
+  const ages: number[] = [];
+  // Each shot before is matched to at most one shot after: two shots may share a place, one
+  // that stayed put and one that stepped onto it.
+  const used = new Set<number>();
   for (const a of after.shots) {
     const d = dirOf(a);
     if (!inside(maze, a) || !fits(maze, a)) {
       report(`a player's shot at ${a.x},${a.y} covers a wall`);
     }
     let count: number | undefined;
+    let age = 0;
     for (const [i, b] of before.shots.entries()) {
+      if (used.has(i)) continue;
       const bd = dirOf(b);
+      const now = watch.ages[i] + 1;
+      age = now;
+      if (!stepsOn(now)) {
+        if (same(bd, d) && at(b, a)) {
+          count = watch.counts[i];
+          watch.stayed++;
+          used.add(i);
+          break;
+        }
+        continue;
+      }
       const { blocked } = blockedAt(maze, b, bd);
       if (!blocked && same(bd, d) && at(wrapped(maze, plus(b, bd)), a)) {
         count = watch.counts[i];
+        used.add(i);
         break;
       }
       if (blocked && diagonal(bd)) {
         const turn = bounce(maze, b, bd);
         if (at(turn.at, a) && same(turn.dir, d)) {
           count = watch.counts[i] + 1;
+          used.add(i);
           watch.kinds.set(turn.kind, (watch.kinds.get(turn.kind) ?? 0) + 1);
           break;
         }
       }
     }
     if (count === undefined) {
+      age = 0;
       if (at(wrapped(maze, spawnNext(after.player, PLAYER, PLAYER, d)), a)) {
         count = 0;
         if (diagonal(d)) watch.diagonalShots++;
@@ -228,31 +280,40 @@ function check(
     if (count > MOST) report(`a shot bounced ${count} times`);
     watch.most = Math.max(watch.most, count);
     counts.push(count);
+    ages.push(age);
   }
   watch.counts = counts;
+  watch.ages = ages;
 
+  const snipeAges: number[] = [];
+  const usedSnipe = new Set<number>();
   for (const a of after.snipeShots) {
     const d = dirOf(a);
     if (!inside(maze, a) || !fits(maze, a)) {
       report(`a snipe's shot at ${a.x},${a.y} covers a wall`);
     }
-    const moved = before.snipeShots.some(
-      (b) =>
-        same(dirOf(b), d) &&
-        !blockedAt(maze, b, d).blocked &&
-        at(wrapped(maze, plus(b, d)), a),
+    const flown = before.snipeShots.findIndex((b, i) => {
+      if (usedSnipe.has(i) || !same(dirOf(b), d)) return false;
+      if (!stepsOn(watch.snipeAges[i] + 1)) return at(b, a);
+      return !blockedAt(maze, b, d).blocked && at(wrapped(maze, plus(b, d)), a);
+    });
+    const fired = after.snipes.some((s) =>
+      [0, 1, -1].some((k) => {
+        const F = rotate(dirOf(s), k);
+        return (
+          same(F, d) && at(wrapped(maze, spawnNext(s, SNIPE_W, SNIPE_H, F)), a)
+        );
+      }),
     );
-    const fired = after.snipes.some(
-      (s) =>
-        same(dirOf(s), d) &&
-        at(wrapped(maze, spawnNext(s, SNIPE_W, SNIPE_H, d)), a),
-    );
-    if (!moved && !fired) {
+    if (flown < 0 && !fired) {
       report(
         `a snipe's shot at ${a.x},${a.y} going ${d.join(",")} came from nowhere`,
       );
     }
+    if (flown >= 0) usedSnipe.add(flown);
+    snipeAges.push(flown < 0 ? 0 : watch.snipeAges[flown] + 1);
   }
+  watch.snipeAges = snipeAges;
 }
 
 function play(seed: number, skill: string, ticks: number): Watch {
@@ -261,6 +322,9 @@ function play(seed: number, skill: string, ticks: number): Watch {
     problems: [],
     kinds: new Map(),
     counts: [],
+    ages: [],
+    snipeAges: [],
+    stayed: 0,
     most: 0,
     diagonalShots: 0,
   };
@@ -316,6 +380,10 @@ describe("6.2 Invariants: shots in whole games at letters with bouncing (2.5, 2.
         diagonalShots += w.diagonalShots;
       }
       expect(diagonalShots).toBeGreaterThan(50);
+      // And shots stayed put between their steps (2.5, v0.25).
+      expect(
+        cases.some(([seed, skill]) => watchOf(seed, skill).stayed > 0),
+      ).toBe(true);
       for (const kind of [
         "first step, dx",
         "first step, dy",
