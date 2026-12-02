@@ -195,6 +195,9 @@ export interface InSight {
   readonly tick: number;
   /** Where on the canvas the entity is drawn around that tick, and nothing else. */
   readonly area: Box;
+  /** The part of `area` that its face half (2.4) covers around that tick: for a ghost, all of
+   * it. */
+  readonly face: Box;
   readonly state: GameState;
 }
 
@@ -270,7 +273,7 @@ function alone(
   states: readonly GameState[],
   kind: "snipe" | "ghost",
   ok: (e: Entity) => boolean,
-): { tick: number; area: Box; state: GameState } | undefined {
+): { tick: number; area: Box; face: Box; state: GameState } | undefined {
   const first = states[0];
   const { maze } = first;
   const origin = viewOrigin(maze, first.player);
@@ -316,7 +319,17 @@ function alone(
       if (!window.every((s) => aloneIn(s, margin, { kind, index }))) continue;
       const canvasArea = onCanvas(maze, origin, area);
       if (canvasArea === undefined) continue;
-      return { tick, area: canvasArea, state: at };
+      const faces = union(
+        maze,
+        path.map((p) =>
+          kind === "snipe"
+            ? ghostBox({ x: p.x + (facesRight(p) ? GHOST : 0), y: p.y })
+            : ghostBox(p),
+        ),
+      );
+      const face = onCanvas(maze, origin, faces);
+      if (face === undefined) continue;
+      return { tick, area: canvasArea, face, state: at };
     }
   }
   return undefined;

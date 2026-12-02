@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { canvasLabel, collectErrors, openWithClock } from "./canvas";
-import { CELL_PX, PLAYER_ON_CANVAS, quietSeeds } from "./game";
+import { CELL_PX, PLAYER_AREA_ON_CANVAS, quietSeeds } from "./game";
 
 // Spec 2.1, 2.2, 2.8, 2.10, 3, 4.1 and 9.1 WP 07, WP 07b and WP 11b: the game is drawn on one
 // canvas with the Canvas 2D API. The canvas has a fixed size in pixels (`canvas.width` x
@@ -10,7 +10,8 @@ import { CELL_PX, PLAYER_ON_CANVAS, quietSeeds } from "./game";
 // arrow key moves the player.
 // The tests read the canvas pixels in the page through its 2D context; the image only changes
 // when the game does, so a still game gives the same pixels frame after frame, except for the
-// player's own footprint, where its eyes blink now and then (3). The hashes leave it out.
+// player's own footprint and a cell all round it, where it blinks and shows its eyebrows now
+// and then (3). The hashes leave them out.
 
 interface Shot {
   readonly width: number;
@@ -51,8 +52,8 @@ interface ProbeWindow {
 }
 
 // What the probe's hashes leave out: the HUD row, `hud` pixels high, and the player's
-// footprint.
-const PROBE_SKIP = { ...PLAYER_ON_CANVAS, hud: CELL_PX };
+// footprint with a cell all round it.
+const PROBE_SKIP = { ...PLAYER_AREA_ON_CANVAS, hud: CELL_PX };
 
 async function installProbe(page: Page): Promise<void> {
   await page.evaluate((skip) => {
@@ -63,7 +64,7 @@ async function installProbe(page: Page): Promise<void> {
       if (!canvas || !ctx) throw new Error("No canvas with a 2D context");
       return ctx.getImageData(0, 0, canvas.width, canvas.height);
     };
-    // A hash of the image below the HUD row, leaving out the player's footprint (`skip`).
+    // A hash of the image below the HUD row, leaving out the player's area (`skip`).
     // The HUD counts the enemies left (3, WP 13), which goes up whenever a hive anywhere in
     // the maze spawns.
     const hash = (image: ImageData): number => {
@@ -459,13 +460,14 @@ test.describe("2.1 Maze and 2.8 Controls: an arrow key moves the player", () => 
 // block with open cells on every side (2.10), so a shot fired straight from the start has
 // room to appear. The shot is drawn outside the player's footprint, flies to the wall and
 // disappears; the wall is unharmed and the player does not move, so the view does not scroll.
-// The player's own cells are left out of the comparison, because its eyes look in the last
-// firing direction and blink now and then (3).
+// The player's own cells and a cell all round them are left out of the comparison, because its
+// eyes look in the last firing direction, blink now and then, and its eyebrows show on every
+// shot and now and then (3).
 // A shot moves a cell per tick (2.5), so from the start it reaches the wall within a few ticks,
 // less time than a frame takes on a busy machine; a page on wall time can run its whole flight
 // within one frame and never draw it. So this test runs the page on Playwright's fake clock
 // (canvas.ts `openWithClock`): a frame every 16 ms of page time, each running about one tick.
-const PLAYER_BOX = PLAYER_ON_CANVAS;
+const PLAYER_BOX = PLAYER_AREA_ON_CANVAS;
 
 // Like `settle`, on the fake clock: runs the page until two shots 150 ms of page time apart
 // are the same.

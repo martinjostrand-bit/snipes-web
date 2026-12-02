@@ -144,3 +144,26 @@ describe("5.5 Versioning: WP 16c ships in 1.0.0", () => {
     ).toBe(true);
   });
 });
+
+// Spec 5.5 and 9.1 WP 11c: WP 11c ships in 1.0.0 too. It adds the new sprites to the 1.0.0
+// section: the player, snipe and ghost redrawn after the original's characters. (It also sets
+// the section's date to the date of its implementation commit, which the verifier checks
+// against that commit.)
+describe("5.5 Versioning: WP 11c ships in 1.0.0", () => {
+  const items = () =>
+    (
+      changelogSections().find((s) => s.heading.startsWith(`## ${RELEASE} `))
+        ?.body ?? []
+    ).filter((line) => /^- \S/.test(line));
+
+  it("lists the new player, snipe and ghost sprites", () => {
+    expect(
+      items().some(
+        (line) =>
+          /player/i.test(line) &&
+          /snipe/i.test(line) &&
+          /\b(sprites?|redrawn|eyebrows?)\b/i.test(line),
+      ),
+    ).toBe(true);
+  });
+});

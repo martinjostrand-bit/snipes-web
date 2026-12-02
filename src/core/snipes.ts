@@ -53,6 +53,8 @@ export interface Snipe {
   readonly turn: Turn;
   /** Ticks left before the snipe takes its next step. */
   readonly wait: number;
+  /** Spec 3: its lasting identity, for drawing it. The rules never read it. */
+  readonly id: number;
 }
 
 export function snipeBox(snipe: Point): Box {
@@ -66,18 +68,23 @@ export function facesRight(snipe: { readonly dx: number }): boolean {
 }
 
 // Spec 2.4: a new snipe at `at` draws its direction, then its turning sense. Its wait runs
-// out in the tick it appears, so it takes its first step on the next tick.
-export function createSnipe(start: Rng, at: Point): [snipe: Snipe, next: Rng] {
+// out in the tick it appears, so it takes its first step on the next tick. `id` is its
+// identity (3).
+export function createSnipe(
+  start: Rng,
+  at: Point,
+  id: number,
+): [snipe: Snipe, next: Rng] {
   const [v, rng] = nextFloat(start);
   const [w, next] = nextFloat(rng);
   const [dx, dy] = DIRECTIONS[Math.floor(v * DIRECTIONS.length)];
   const turn = TURNS[Math.floor(w * TURNS.length)];
-  return [{ x: at.x, y: at.y, dx, dy, turn, wait: 1 }, next];
+  return [{ x: at.x, y: at.y, dx, dy, turn, wait: 1, id }, next];
 }
 
 // Spec 2.4 and 4.3: every snipe whose wait is over steps and may fire, in the order they
 // appeared. `hives` block them, and `player` is where the player is after this tick's move.
-// Returns the snipes and the shots they fired.
+// Returns the snipes, the shots they fired and the identities of the snipes that fired them.
 export function stepSnipes(
   maze: Grid,
   start: Rng,
@@ -85,19 +92,23 @@ export function stepSnipes(
   snipes: readonly Snipe[],
   player: Point,
   accuracy: number,
-): { rng: Rng; snipes: Snipe[]; shots: Shot[] } {
+): { rng: Rng; snipes: Snipe[]; shots: Shot[]; fired: number[] } {
   let rng = start;
   const shots: Shot[] = [];
+  const fired: number[] = [];
   const next = snipes.map((snipe) => {
     if (snipe.wait > 0) return { ...snipe, wait: snipe.wait - 1 };
     let moved: Snipe;
     let shot: Shot | undefined;
     [moved, rng] = moveSnipe(maze, rng, hives, snipe, player);
     [shot, rng] = aimAndFire(maze, rng, moved, player, accuracy);
-    if (shot !== undefined) shots.push(shot);
+    if (shot !== undefined) {
+      shots.push(shot);
+      fired.push(snipe.id);
+    }
     return moved;
   });
-  return { rng, snipes: next, shots };
+  return { rng, snipes: next, shots, fired };
 }
 
 // Spec 2.4: one step. It keeps its direction on the keep chance if that way is open;

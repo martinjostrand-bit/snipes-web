@@ -4,6 +4,7 @@ import {
   OPEN_MS,
   openTitleWithClock,
   openWithClock,
+  pixelOf,
   pixelsIn,
 } from "./canvas";
 import { CELL_PX, TICKS_PER_SECOND, type Box } from "./game";
@@ -23,9 +24,10 @@ import { shown, type Screen } from "./screens";
 //
 // - The HUD's enemies left (3) count the snipes and the ghosts on the map.
 // - A ghost is drawn over its 2 x 2 cells (3).
-// - A snipe is drawn with its face on its face half (2.4, 3): the right half when it goes
-//   down-left, left or up-left, else the left half. The face is a round face and the other
-//   half holds a thin spear, so of the snipe's drawn pixels more are on its face side.
+// - A snipe is drawn with its head on its face half (2.4, 3): the right half when it goes
+//   down-left, left or up-left, else the left half. The head (#3ddc5a) fills most of its half
+//   and the other half holds only a small arrow, so of the snipe's drawn pixels more are on
+//   its face side (WP 11c).
 
 // Page time, in ms, for `ticks` ticks of the game.
 function ms(ticks: number): number {
@@ -115,13 +117,20 @@ test.describe("3 Presentation: ghosts are drawn", () => {
   });
 });
 
-test.describe("2.4 Snipes and ghosts / 3 Presentation: a snipe's face is drawn on its face half", () => {
+test.describe("2.4 Snipes and ghosts / 3 Presentation: a snipe's head is drawn on its face half", () => {
   async function look(page: Page, sight: InSight) {
     const errors = await openWithClock(page, `/?seed=${sight.seed}`);
     await page.clock.runFor(ms(sight.tick) - OPEN_MS);
     const drawn = await sides(page, sight.area);
     // Guard: the snipe is drawn in the area.
     expect(drawn.all).toBeGreaterThan((4 * 2 * CELL_PX * CELL_PX) / 16);
+    // Spec 3 (WP 11c): its face half shows the head's colour.
+    const head = await pixelOf(page, "#3ddc5a");
+    const face = await pixelsIn(page, sight.face);
+    expect(
+      face.filter((p) => p === head).length,
+      "#3ddc5a pixels in its face half",
+    ).toBeGreaterThan(0);
     expect(errors).toEqual([]);
     return drawn;
   }

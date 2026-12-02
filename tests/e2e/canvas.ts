@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { CELL_PX, PLAYER_ON_CANVAS, type Box } from "./game";
+import { CELL_PX, PLAYER_AREA_ON_CANVAS, type Box } from "./game";
 
 // Reads the game's canvas in the page through its 2D context. Pixels are compared as 32-bit
 // numbers (the four bytes R, G, B, A of a pixel), the same in every helper here.
@@ -112,12 +112,14 @@ function blocksWithDetail(page: Page): Promise<number> {
   });
 }
 
-// What canvasHash leaves out: the HUD row, `hud` pixels high, and the player's footprint.
-const HASH_SKIP = { ...PLAYER_ON_CANVAS, hud: CELL_PX };
+// What canvasHash leaves out: the HUD row, `hud` pixels high, and the player's footprint with
+// a cell all round it.
+const HASH_SKIP = { ...PLAYER_AREA_ON_CANVAS, hud: CELL_PX };
 
 // A hash of the canvas below the HUD row, except the player's footprint in the middle of the
-// view, where its eyes blink now and then (3). The HUD row is left out: it counts the enemies
-// left (3, WP 13), which goes up whenever a hive anywhere in the maze spawns.
+// view and a cell all round it, where it blinks and shows its eyebrows now and then (3). The
+// HUD row is left out: it counts the enemies left (3, WP 13), which goes up whenever a hive
+// anywhere in the maze spawns.
 export function canvasHash(page: Page): Promise<number> {
   return page.evaluate((skip) => {
     const canvas = document.querySelector("canvas");

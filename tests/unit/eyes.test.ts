@@ -9,9 +9,10 @@ import {
 // Spec 2.7 (WP 13): these tests go on after a level is cleared; see play-on.ts.
 import { playOn as step } from "../play-on";
 
-// Spec 3 (Player, spec v0.14) and 9.1 WP 11b: the player is a bird head whose pupils look in
+// Spec 3 (Player, spec v0.14 and v0.25) and 9.1 WP 11b and WP 11c: the player's pupils look in
 // the direction of the last shot the player fired, one of the 8, and straight ahead at the
-// start. They turn only when a shot is actually fired, not when a fire key is held without a
+// start. (WP 11c redraws the player after the original's two square eyes above ◄►; the slit
+// drawn for each direction is checked in tests/unit/sprites.test.ts.) They turn only when a shot is actually fired, not when a fire key is held without a
 // shot: with Space held, during the reload, or with the shot's start position blocked (2.5).
 //
 // `state.aim` is where the pupils look: `{ x: 0, y: 0 }` is straight ahead (out of the

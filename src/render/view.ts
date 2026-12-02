@@ -3,8 +3,17 @@ import { cellAt, wrap, type Grid, type Point } from "../core/grid";
 import { HIVE_SIZE, type Hive } from "../core/hives";
 import { PLAYER_SIZE } from "../core/player";
 import { SHOT_SIZE } from "../core/shots";
-import { facesRight, SNIPE_H, SNIPE_W, type Snipe } from "../core/snipes";
+import { SNIPE_H, SNIPE_W } from "../core/snipes";
 import type { GameState, Slide } from "../core/state";
+import {
+  drawGhost,
+  drawPlayer,
+  drawSnipe,
+  ghostLook,
+  playerLook,
+  snipeLook,
+  type Looks,
+} from "./sprites";
 
 // Spec 2.10 and 3: the view shows VIEW_COLS x VIEW_ROWS square cells of the maze, each CELL_PX
 // canvas pixels wide and high, below one HUD row of the same height.
@@ -19,23 +28,12 @@ const PLAYER_ROW = (VIEW_ROWS - PLAYER_SIZE) / 2;
 
 const FLOOR = "#0b0e17";
 const WALL = "#3d6ee8";
-const HEAD = "#f4c430";
-const EYE = "#ffffff";
-const PUPIL = "#141824";
-const BEAK = "#ff7a1a";
-const SNIPE = "#c868f0";
-const SPEAR = "#ece4ff";
-const GHOST = "#8ee8d0";
 // A shot's glow: its white core fades through `glow` to nothing at its edge.
 const PLAYER_SHOT = { glow: "#7fe0ff", edge: "rgba(127, 224, 255, 0)" };
 const SNIPE_SHOT = { glow: "#ff5a8c", edge: "rgba(255, 90, 140, 0)" };
 // Spec 2.3: a hive's colour for 0-4, 5-9, 10-14 and 15-19 hits taken.
 const HIVE_STAGES = ["#30d0d0", "#40c040", "#f08c20", "#f03c3c"];
 const LABEL = "#ccc";
-
-// Spec 3: the player's eyes close for BLINK_MS every BLINK_EVERY_MS.
-const BLINK_EVERY_MS = 4000;
-const BLINK_MS = 150;
 
 // Spec 2.1 and 3: the maze cell, wrapped into the grid, drawn at the top-left of the view
 // that has the player's footprint in its middle. It may be fractional.
@@ -83,12 +81,13 @@ export function drawnPositions(
 
 // Spec 3: draws the part of the maze around the player's drawn position, below the HUD row,
 // with the player in the middle, `alpha` of a tick after `state` (see drawnPositions). One
-// maze cell is one square character cell on the canvas. `time` (in ms) makes the eyes blink.
+// maze cell is one square character cell on the canvas. The player, snipes and ghosts are
+// drawn with their `looks` (sprites.ts), given the same `state`.
 export function drawGame(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   alpha: number,
-  time: number,
+  looks: Looks,
 ): void {
   const { maze } = state;
   const drawn = drawnPositions(state, alpha);
@@ -119,11 +118,15 @@ export function drawGame(
     place(hive, HIVE_SIZE, HIVE_SIZE, () => drawHive(ctx, hive));
   }
   state.snipes.forEach((snipe, i) => {
-    place(drawn.snipes[i], SNIPE_W, SNIPE_H, () => drawSnipe(ctx, snipe));
+    place(drawn.snipes[i], SNIPE_W, SNIPE_H, () =>
+      drawSnipe(ctx, snipe, snipeLook(looks, state, i)),
+    );
   });
-  for (const p of drawn.ghosts) {
-    place(p, GHOST_SIZE, GHOST_SIZE, () => drawFace(ctx, 16, GHOST));
-  }
+  drawn.ghosts.forEach((p, i) => {
+    place(p, GHOST_SIZE, GHOST_SIZE, () =>
+      drawGhost(ctx, ghostLook(looks, state, i)),
+    );
+  });
   for (const p of drawn.shots) {
     place(p, SHOT_SIZE, SHOT_SIZE, () => drawShot(ctx, PLAYER_SHOT));
   }
@@ -133,9 +136,62 @@ export function drawGame(
   // Spec 2.2: the player is not shown while it is out of play, between death and respawn.
   if (state.respawn === 0) {
     ctx.translate(PLAYER_COL * CELL_PX, (PLAYER_ROW + 1) * CELL_PX);
-    drawPlayer(ctx, state.aim, time % BLINK_EVERY_MS < BLINK_MS);
+    drawPlayer(ctx, state.aim, playerLook(looks));
   }
   ctx.restore();
+}
+
+// Spec 4.3: the sprite preview, `?preview=sprites`: the sprites still on the dark background,
+// each centred in a slot of 6 x 6 cells, in rows of 9 slots from the top-left corner: the
+// player without and with eyebrows, each in the 8 directions and then before the first shot;
+// a snipe with its mouth shut and open, in the 8 directions; and a ghost.
+export function drawPreview(ctx: CanvasRenderingContext2D): void {
+  const slot = 6 * CELL_PX;
+  const directions = [
+    { dx: 1, dy: 0 },
+    { dx: 1, dy: 1 },
+    { dx: 0, dy: 1 },
+    { dx: -1, dy: 1 },
+    { dx: -1, dy: 0 },
+    { dx: -1, dy: -1 },
+    { dx: 0, dy: -1 },
+    { dx: 1, dy: -1 },
+  ];
+  // Draws a footprint of `width` x `height` cells with `draw`, centred in a slot.
+  const inSlot = (
+    col: number,
+    row: number,
+    width: number,
+    height: number,
+    draw: () => void,
+  ): void => {
+    ctx.save();
+    ctx.translate(
+      col * slot + (slot - width * CELL_PX) / 2,
+      row * slot + (slot - height * CELL_PX) / 2,
+    );
+    draw();
+    ctx.restore();
+  };
+  ctx.fillStyle = FLOOR;
+  ctx.fillRect(0, 0, VIEW_COLS * CELL_PX, (VIEW_ROWS + 1) * CELL_PX);
+  [false, true].forEach((brows, row) => {
+    [...directions, { dx: 0, dy: 0 }].forEach(({ dx, dy }, col) => {
+      inSlot(col, row, PLAYER_SIZE, PLAYER_SIZE, () =>
+        drawPlayer(ctx, { x: dx, y: dy }, { blinking: false, brows }),
+      );
+    });
+  });
+  [false, true].forEach((mouthOpen, i) => {
+    directions.forEach((dir, col) => {
+      inSlot(col, 2 + i, SNIPE_W, SNIPE_H, () =>
+        drawSnipe(ctx, dir, { blinking: false, mouthOpen }),
+      );
+    });
+  });
+  inSlot(0, 4, GHOST_SIZE, GHOST_SIZE, () =>
+    drawGhost(ctx, { blinking: false }),
+  );
 }
 
 // Where a footprint of `width` x `height` cells at `p` is drawn, in canvas pixels, or undefined
@@ -212,50 +268,6 @@ function disc(
   ctx.fill();
 }
 
-// The direction (dx, dy) as a vector of length 1.
-function unit(dx: number, dy: number): Point {
-  const length = Math.hypot(dx, dy);
-  return { x: dx / length, y: dy / length };
-}
-
-// Spec 3: our own bird head for the player, over its 4 x 4 cells (64 x 64 pixels): two large
-// eyes in the top half whose pupils look in the last firing direction `aim`, closed while
-// `blink`, and a beak of two triangles pointing apart in the bottom half.
-function drawPlayer(
-  ctx: CanvasRenderingContext2D,
-  aim: Point,
-  blink: boolean,
-): void {
-  disc(ctx, 32, 32, 30, HEAD);
-  // Straight ahead before the player has fired.
-  const look = aim.x === 0 && aim.y === 0 ? aim : unit(aim.x, aim.y);
-  for (const x of [21, 43]) {
-    if (blink) {
-      ctx.strokeStyle = PUPIL;
-      ctx.lineWidth = 3;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(x - 9, 18);
-      ctx.quadraticCurveTo(x, 25, x + 9, 18);
-      ctx.stroke();
-    } else {
-      disc(ctx, x, 19, 10, EYE);
-      disc(ctx, x + 4.5 * look.x, 19 + 4.5 * look.y, 4.5, PUPIL);
-    }
-  }
-  ctx.fillStyle = BEAK;
-  ctx.beginPath();
-  ctx.moveTo(10, 45);
-  ctx.lineTo(31, 36);
-  ctx.lineTo(31, 54);
-  ctx.closePath();
-  ctx.moveTo(54, 45);
-  ctx.lineTo(33, 36);
-  ctx.lineTo(33, 54);
-  ctx.closePath();
-  ctx.fill();
-}
-
 // Spec 2.3: the colour a hive that has taken `hits` hits is drawn in. It changes every 5 hits,
 // from cyan through green and orange to red, so the player can see how close it is to
 // breaking.
@@ -274,41 +286,6 @@ function drawHive(ctx: CanvasRenderingContext2D, hive: Hive): void {
   ctx.stroke();
   if (Math.floor(hive.wait / 8) % 2 !== 0) ctx.globalAlpha = 0.35;
   disc(ctx, 32, 32, 12, colour);
-}
-
-// Spec 3: a round face with two eyes over 2 x 2 cells (32 x 32 pixels) whose middle is `x`
-// pixels from the left: a snipe's face, or a ghost, which has no spear.
-function drawFace(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  colour: string,
-): void {
-  disc(ctx, x, 16, 13, colour);
-  disc(ctx, x - 5, 13, 2.5, FLOOR);
-  disc(ctx, x + 5, 13, 2.5, FLOOR);
-}
-
-// Spec 2.4 and 3: our own snipe, over its 4 x 2 cells (64 x 32 pixels): a round face on its
-// face half and, on its spear half, a spear pointing the way it moves.
-function drawSnipe(ctx: CanvasRenderingContext2D, snipe: Snipe): void {
-  const [face, spear] = facesRight(snipe) ? [48, 18] : [16, 46];
-  drawFace(ctx, face, SNIPE);
-  const u = unit(snipe.dx, snipe.dy);
-  const tip = { x: spear + 12 * u.x, y: 16 + 12 * u.y };
-  ctx.strokeStyle = SPEAR;
-  ctx.fillStyle = SPEAR;
-  ctx.lineWidth = 3;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(spear - 12 * u.x, 16 - 12 * u.y);
-  ctx.lineTo(tip.x, tip.y);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(tip.x + 2 * u.x, tip.y + 2 * u.y);
-  ctx.lineTo(tip.x - 6 * u.x - 5 * u.y, tip.y - 6 * u.y + 5 * u.x);
-  ctx.lineTo(tip.x - 6 * u.x + 5 * u.y, tip.y - 6 * u.y - 5 * u.x);
-  ctx.closePath();
-  ctx.fill();
 }
 
 // Spec 3: a small round glowing shot, over its 2 x 2 cells (32 x 32 pixels).
