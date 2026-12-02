@@ -133,6 +133,11 @@ export interface GameState {
   /** Spec 2.7: the ticks stepped since the new game, the time the level has taken. */
   readonly ticks: number;
   readonly motion: Motion;
+  /** Spec 3: the identity the next snipe or ghost to appear gets. The rules never read it. */
+  readonly nextId: number;
+  /** Spec 3: the identities of the snipes whose shot appeared on this tick, for drawing their
+   * mouths. The rules never read it. */
+  readonly fired: readonly number[];
 }
 
 // Spec 2.3 and 2.6: a new game at a skill level such as "A1"; anything other than a letter
@@ -174,6 +179,8 @@ export function createGame(seed: number, skill = DEFAULT_SKILL): GameState {
       shots: [],
       snipeShots: [],
     },
+    nextId: 0,
+    fired: [],
   };
 }
 
@@ -190,7 +197,8 @@ export function createGame(seed: number, skill = DEFAULT_SKILL): GameState {
 // ghosts have stepped. While a fire key is held a new shot appears next to the player in play,
 // independent of the way it moves, except while Space is held. A new shot stays where it
 // appears until the next tick. The eyes turn to the direction of a shot fired. The steps and
-// shot moves are kept for drawing them (3).
+// shot moves are kept for drawing them (3), and so are the snipes that fired; each new snipe and
+// ghost gets its own identity.
 // Spec 2.7: the player's shots score their kills, and on the tick the last hive, snipe and
 // ghost go, the level is cleared and the bonus added. Spec 2.2: the game is over at the end of
 // the 120th tick after the last death, unless the level is cleared on or before it. A game
@@ -237,7 +245,7 @@ export function step(state: GameState, input: InputState): GameState {
   const ghostHit = (i: number, by = hits): boolean =>
     by.includes(firstGhost + i);
   // Spec 2.4: the ghost of each snipe hit only on its spear half, in the snipes' order, after
-  // the ghosts already there.
+  // the ghosts already there. Spec 3: new ghosts, then new snipes, get the next identities.
   const newGhosts = ghostsOn
     ? state.snipes
         .filter((s, i) => {
@@ -245,7 +253,7 @@ export function step(state: GameState, input: InputState): GameState {
           const spear = facesRight(s) ? face - 1 : face + 1;
           return hits.includes(spear) && !hits.includes(face);
         })
-        .map((s) => ghostFrom(maze, s))
+        .map((s, i) => ghostFrom(maze, s, state.nextId + i))
     : [];
   const survivors = state.snipes.filter((_, i) => !snipeHit(i));
   const slides = state.motion.snipes.filter((_, i) => !snipeHit(i));
@@ -261,6 +269,7 @@ export function step(state: GameState, input: InputState): GameState {
     hitHives(state.hives, damage),
     survivors,
     maxEnemies(state.skill) - ghosts.length,
+    state.nextId + newGhosts.length,
   );
   const shotDown = hits.includes(targets.length);
   // Spec 2.2: with deadly walls on, a player in play that touches a wall dies where it stood.
@@ -372,6 +381,12 @@ export function step(state: GameState, input: InputState): GameState {
     ghosts: stepped.ghosts,
     snipeShots,
     motion,
+    nextId:
+      state.nextId +
+      newGhosts.length +
+      spawned.snipes.length -
+      survivors.length,
+    fired: fired.fired,
   };
   if (shot === undefined) {
     return {

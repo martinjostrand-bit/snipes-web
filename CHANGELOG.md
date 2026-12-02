@@ -2,7 +2,7 @@
 
 Each release covers one milestone (spec 5.5 and 9). Versions follow semantic versioning.
 
-## 1.0.0 – 2026-12-01 – M5 Options and polish
+## 1.0.0 – 2026-12-02 – M5 Options and polish
 
 - The skill letter now switches the original's four features on or off: A to C have none, Z has all of them.
 - Ghosts (D–F, I–L, O, P, S–Z): a snipe hit on its spear half leaves a ghost on its face half. Ghosts are fast, chase the player closely and do not shoot, but one may burst next to the player and kill it. One shot kills a ghost for 10 points. The HUD now shows the enemies left, snipes and ghosts together.
@@ -14,6 +14,7 @@ Each release covers one milestone (spec 5.5 and 9). Versions follow semantic ver
 - Shots now fly at the original's speed, 36 cells a second instead of 60: 3 steps every 5 ticks, drawn sliding smoothly between steps. A bounce keeps the same rhythm.
 - Snipes now aim as in the original: besides firing along their way, a snipe also fires straight sideways, up or down at a player nearly in line when it heads that way.
 - A snipe or ghost boxed in on all sides now ends facing the direction it started trying from, and a snipe waits longer only after a diagonal step that kept its course.
+- New sprites modelled on the original's characters, in flat colours: the player is redrawn as two square eyes above ◄►, whose pupils follow its last shot, that blink now and then and show angry eyebrows at random and on every shot; a snipe is a green face in a box with an arrow pointing its way, that blinks and opens its mouth when it fires; a ghost is the snipe's face without the arrow. Open the page with `?preview=sprites` to see them all, still.
 
 ## 0.5.0 – 2026-11-24 – M4 Game flow
 

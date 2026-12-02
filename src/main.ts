@@ -3,11 +3,13 @@ import { isSkill } from "./core/skill";
 import { createGame, type GameState } from "./core/state";
 import { inputFromKeys } from "./input/keyboard";
 import { beepFor, play } from "./render/sound";
+import { startLooks, tickLooks, type Looks } from "./render/sprites";
 import {
   CELL_PX,
   drawGame,
   drawHud,
   drawPanel,
+  drawPreview,
   drawTitle,
   VIEW_COLS,
   VIEW_ROWS,
@@ -90,8 +92,15 @@ if (canvas && ctx) {
   };
   fit();
   window.addEventListener("resize", fit);
+}
 
-  const params = new URLSearchParams(location.search);
+const params = new URLSearchParams(location.search);
+
+if (canvas && ctx && params.get("preview") === "sprites") {
+  // Spec 4.3: the sprites still, instead of the game.
+  drawPreview(ctx);
+  canvas.setAttribute("aria-label", "Sprite preview");
+} else if (canvas && ctx) {
   const seed = seedFrom(params.get("seed"));
   // Spec 4.3: for tests, `?won=1` starts every game with no hives and no snipes.
   const wonAtOnce = params.get("won") === "1";
@@ -103,6 +112,8 @@ if (canvas && ctx) {
   let best = loadBest(skill);
   let newBest = false;
   let state: GameState | undefined;
+  // Spec 3: how the sprites look, changed once per tick that runs.
+  let looks: Looks | undefined;
   let carriedMs = 0;
   // Spec 3: sound starts muted only when storage holds the game's own muted value.
   let muted = load(MUTE_KEY) === MUTED;
@@ -114,9 +125,11 @@ if (canvas && ctx) {
   // gives one.
   const start = (): void => {
     save(SKILL_KEY, skill);
-    const game = createGame(seed ?? Math.floor(Math.random() * 2 ** 32), skill);
+    const gameSeed = seed ?? Math.floor(Math.random() * 2 ** 32);
+    const game = createGame(gameSeed, skill);
     // A new game has no snipes yet.
     state = wonAtOnce ? { ...game, hives: [] } : game;
+    looks = startLooks(gameSeed);
     carriedMs = 0;
     screen = "playing";
   };
@@ -152,12 +165,11 @@ if (canvas && ctx) {
     screen = "ended";
   };
 
-  // Draws the screen, `now` in ms, and repeats its text in the canvas's label for screen
-  // readers and tests.
+  // Draws the screen, and repeats its text in the canvas's label for screen readers and tests.
   let label = "";
-  const show = (now: number): void => {
+  const show = (): void => {
     let text: string[];
-    if (screen === "title" || state === undefined) {
+    if (screen === "title" || state === undefined || looks === undefined) {
       text = [
         TITLE,
         `Skill level: ${skill}`,
@@ -169,7 +181,7 @@ if (canvas && ctx) {
       drawTitle(ctx, text);
     } else {
       // Spec 3: drawn the fraction of a tick after the last step that has passed since it.
-      drawGame(ctx, state, carriedMs / TICK_MS, now);
+      drawGame(ctx, state, carriedMs / TICK_MS, looks);
       const hud = [
         `Score: ${state.score}`,
         `Lives: ${state.lives}`,
@@ -229,7 +241,7 @@ if (canvas && ctx) {
     // frame.
     if (!e.repeat) {
       press(e.key);
-      show(last ?? 0);
+      show();
     }
   });
   window.addEventListener("keyup", (e) => held.delete(e.code));
@@ -240,21 +252,23 @@ if (canvas && ctx) {
     const elapsed = last === undefined ? 0 : Math.min(now - last, MAX_FRAME_MS);
     last = now;
     // Spec 4.3: no tick runs while paused.
-    if (screen === "playing" && state !== undefined) {
+    if (screen === "playing" && state !== undefined && looks !== undefined) {
       const before = state;
-      ({ state, carriedMs } = advance(
+      let ticked: GameState[];
+      ({ state, carriedMs, ticked } = advance(
         state,
         inputFromKeys(held),
         carriedMs,
         elapsed,
       ));
+      for (const s of ticked) looks = tickLooks(looks, s);
       const beep = beepFor(before, state);
       if (beep !== undefined && audio !== undefined && !muted) {
         play(audio, beep);
       }
       if (state.cleared || state.gameOver) end(state.score);
     }
-    show(now);
+    show();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

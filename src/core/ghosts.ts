@@ -39,6 +39,8 @@ export interface Ghost {
   readonly straight: boolean;
   /** Ticks left before the ghost takes its next step. */
   readonly wait: number;
+  /** Spec 3: its lasting identity, for drawing it. The rules never read it. */
+  readonly id: number;
 }
 
 export function ghostBox(ghost: Point): Box {
@@ -47,8 +49,8 @@ export function ghostBox(ghost: Point): Box {
 
 // Spec 2.4: the ghost a snipe hit on its spear half leaves on its face half, with the snipe's
 // direction and turning sense, not in straight mode. It counts down in the tick it appears, so
-// its first step is on the 3rd tick after it.
-export function ghostFrom(maze: Grid, snipe: Snipe): Ghost {
+// its first step is on the 3rd tick after it. `id` is its own identity, not the snipe's (3).
+export function ghostFrom(maze: Grid, snipe: Snipe, id: number): Ghost {
   const face = wrap(maze, {
     x: snipe.x + (facesRight(snipe) ? GHOST_SIZE : 0),
     y: snipe.y,
@@ -60,6 +62,7 @@ export function ghostFrom(maze: Grid, snipe: Snipe): Ghost {
     turn: snipe.turn,
     straight: false,
     wait: FIRST_STEP_TICKS,
+    id,
   };
 }
 

@@ -82,13 +82,14 @@ export function hitHives(
 // Spec 2.3, 2.4 and 2.10: every hive counts down to its next spawn. When it is due and there
 // are fewer than `max` enemies on the map, a snipe appears at a random place touching the
 // hive where its footprint covers no wall, and draws its direction and turning sense; with no
-// such place, none appears.
+// such place, none appears. The new snipes get the identities from `firstId` on, in turn (3).
 export function spawnSnipes(
   maze: Grid,
   start: Rng,
   hives: readonly Hive[],
   snipes: readonly Snipe[],
   max: number,
+  firstId: number,
 ): { rng: Rng; hives: Hive[]; snipes: readonly Snipe[] } {
   let rng = start;
   let all = snipes;
@@ -102,7 +103,11 @@ export function spawnSnipes(
         let f: number;
         let snipe: Snipe;
         [f, rng] = nextFloat(rng);
-        [snipe, rng] = createSnipe(rng, places[Math.floor(f * places.length)]);
+        [snipe, rng] = createSnipe(
+          rng,
+          places[Math.floor(f * places.length)],
+          firstId + all.length - snipes.length,
+        );
         all = [...all, snipe];
       }
     }
