@@ -53,3 +53,11 @@ To roll back: `npx wrangler rollback`, or Cloudflare dashboard → Worker → **
 | `tests/e2e/`  | Playwright tests                                                                  |
 | `.github/`    | Workflows and Dependabot                                                          |
 | `SPEC.md`     | Specification                                                                     |
+
+## License & credits
+
+- © 2026 Martin Strand
+- Specification by Martin Strand
+- Code by Claude
+- Released under the MIT License, see [LICENSE](LICENSE)
+- Vermaze 82 is a tribute to Snipes (1982, SuperSet Software)
