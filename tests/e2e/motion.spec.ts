@@ -2,18 +2,18 @@ import { expect, test, type Page } from "@playwright/test";
 import { floorPixel, openWithClock } from "./canvas";
 import {
   CELL_PX,
-  PLAYER_ON_CANVAS,
+  VERMAZER_ON_CANVAS,
   quietSeeds,
-  snipeInSight,
+  mazeratInSight,
   TICKS_PER_SECOND,
   VIEW_COLS,
   VIEW_ROWS,
 } from "./game";
 
 // Spec 3 (Motion and View) and 9.1 WP 11b: the logic moves in whole cells of 16 x 16 pixels,
-// but the screen shows smooth motion. Between two steps the player and each snipe are drawn
+// but the screen shows smooth motion. Between two steps the Vermazer and each Mazerat are drawn
 // sliding from the cell of their last step to their current cell, and the view follows the
-// player's drawn position, so it scrolls smoothly while the player's footprint stays in the
+// Vermazer's drawn position, so it scrolls smoothly while the Vermazer's footprint stays in the
 // middle of the view.
 //
 // The tests record what the page draws, frame by frame, with a requestAnimationFrame loop in
@@ -34,10 +34,10 @@ interface RecorderWindow {
   recorder: Recorder;
 }
 
-// --- The view while the player moves -------------------------------------------------------
+// --- The view while the Vermazer moves -------------------------------------------------------
 
 // What is kept of each frame: the brightness of every 16th row of the view (leaving out the
-// HUD row and the player's rows), and of the lower half of the player's footprint (its body,
+// HUD row and the Vermazer's rows), and of the lower half of the Vermazer's footprint (its body,
 // the two triangles, which do not blink, 3) with MARGIN pixels on either side.
 const MARGIN = 8;
 const MAX_SHIFT = 7 * CELL_PX;
@@ -49,7 +49,7 @@ interface ViewFrame {
 
 async function recordView(page: Page): Promise<void> {
   await page.evaluate(
-    ({ player, margin, width, height, cell }) => {
+    ({ vermazer, margin, width, height, cell }) => {
       const recorder: Recorder = { frames: [], on: true };
       (window as unknown as RecorderWindow).recorder = recorder;
       const canvas = document.querySelector("canvas");
@@ -57,7 +57,7 @@ async function recordView(page: Page): Promise<void> {
       if (!canvas || !ctx) throw new Error("No canvas with a 2D context");
       const rows: number[] = [];
       for (let y = cell + 5; y < height; y += cell) {
-        if (y < player.y || y >= player.y + player.height) rows.push(y);
+        if (y < vermazer.y || y >= vermazer.y + vermazer.height) rows.push(y);
       }
       const light = (d: Uint8ClampedArray, i: number): number =>
         2 * d[i] + 5 * d[i + 1] + d[i + 2];
@@ -70,11 +70,11 @@ async function recordView(page: Page): Promise<void> {
             kept.push(light(image, 4 * (y * width + x)));
         }
         const body: number[] = [];
-        const top = player.y + player.height / 2;
-        for (let y = top; y < player.y + player.height; y++) {
+        const top = vermazer.y + vermazer.height / 2;
+        for (let y = top; y < vermazer.y + vermazer.height; y++) {
           for (
-            let x = player.x - margin;
-            x < player.x + player.width + margin;
+            let x = vermazer.x - margin;
+            x < vermazer.x + vermazer.width + margin;
             x++
           ) {
             body.push(light(image, 4 * (y * width + x)));
@@ -86,7 +86,7 @@ async function recordView(page: Page): Promise<void> {
       requestAnimationFrame(frame);
     },
     {
-      player: PLAYER_ON_CANVAS,
+      vermazer: VERMAZER_ON_CANVAS,
       margin: MARGIN,
       width: WIDTH,
       height: HEIGHT,
@@ -144,7 +144,7 @@ function shiftLeft(before: ViewFrame, after: ViewFrame): number {
 // How many pixels the body has moved right in `after` compared with `before`, from -MARGIN to
 // MARGIN: the offset with the smallest difference, the smallest offset on a tie.
 function bodyOffset(before: ViewFrame, after: ViewFrame): number {
-  const span = PLAYER_ON_CANVAS.width + 2 * MARGIN;
+  const span = VERMAZER_ON_CANVAS.width + 2 * MARGIN;
   const rows = before.body.length / span;
   let best = 0;
   let least = Infinity;
@@ -168,8 +168,8 @@ function bodyOffset(before: ViewFrame, after: ViewFrame): number {
   return best;
 }
 
-test.describe("3 Presentation: Motion — the view follows the player's drawn position", () => {
-  test("scrolls smoothly, by part of a cell between steps, and keeps the player in the middle", async ({
+test.describe("3 Presentation: Motion — the view follows the Vermazer's drawn position", () => {
+  test("scrolls smoothly, by part of a cell between steps, and keeps the Vermazer in the middle", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -177,8 +177,8 @@ test.describe("3 Presentation: Motion — the view follows the player's drawn po
     await expectCanvasSize(page);
     await recordView(page);
     await page.clock.runFor(100);
-    // From the start there are 6 open cells to the right of the player's footprint (2.10).
-    // Held for 50 ms of page time (3 ticks), the player takes one or two steps (2.2).
+    // From the start there are 6 open cells to the right of the Vermazer's footprint (2.10).
+    // Held for 50 ms of page time (3 ticks), the Vermazer takes one or two steps (2.2).
     await page.keyboard.down("ArrowRight");
     await page.clock.runFor(50);
     await page.keyboard.up("ArrowRight");
@@ -190,7 +190,7 @@ test.describe("3 Presentation: Motion — the view follows the player's drawn po
     const [before] = frames;
     const shifts = frames.map((f) => shiftLeft(before, f));
     const final = shifts[shifts.length - 1];
-    // Settled: the player has arrived on whole cells, a few of them to the right.
+    // Settled: the Vermazer has arrived on whole cells, a few of them to the right.
     expect(shifts[shifts.length - 2], `shifts ${shifts.join(",")}`).toBe(final);
     expect(final, `shifts ${shifts.join(",")}`).toBeGreaterThan(0);
     expect(final % CELL_PX, `shifts ${shifts.join(",")}`).toBe(0);
@@ -199,7 +199,7 @@ test.describe("3 Presentation: Motion — the view follows the player's drawn po
       (s) => s > 0 && s < final && s % CELL_PX !== 0,
     );
     expect(between.length, `shifts ${shifts.join(",")}`).toBeGreaterThan(0);
-    // In every frame the player is drawn in the middle of the view.
+    // In every frame the Vermazer is drawn in the middle of the view.
     const offsets = frames.map((f) => bodyOffset(before, f));
     expect(
       offsets.filter((o) => Math.abs(o) > 1),
@@ -209,9 +209,9 @@ test.describe("3 Presentation: Motion — the view follows the player's drawn po
   });
 });
 
-// --- A moving snipe ------------------------------------------------------------------------
+// --- A moving Mazerat ------------------------------------------------------------------------
 
-interface SnipeFrame {
+interface MazeratFrame {
   /** How much the area differs from the floor, summed over its pixels. */
   readonly weight: number;
   /** The centre of that difference, in canvas pixels. */
@@ -219,14 +219,14 @@ interface SnipeFrame {
   readonly y: number;
 }
 
-test.describe("3 Presentation: Motion — a moving snipe is drawn between cells", () => {
-  test("a snipe in view slides a little from frame to frame instead of jumping a cell at a time", async ({
+test.describe("3 Presentation: Motion — a moving Mazerat is drawn between cells", () => {
+  test("a Mazerat in view slides a little from frame to frame instead of jumping a cell at a time", async ({
     page,
   }) => {
     test.setTimeout(60_000);
-    // A seed in which a snipe appears in the start view and moves for a while in a small
+    // A seed in which a Mazerat appears in the start view and moves for a while in a small
     // open area, alone there (game.ts).
-    const sight = snipeInSight();
+    const sight = mazeratInSight();
     const errors = await openWithClock(page, `/?seed=${sight.seed}`);
     await expectCanvasSize(page);
     const floor = await floorPixel(page, CELL_PX);
@@ -265,17 +265,17 @@ test.describe("3 Presentation: Motion — a moving snipe is drawn between cells"
         };
         requestAnimationFrame(frame);
       },
-      { box: sight.snipe, floor },
+      { box: sight.mazerat, floor },
     );
-    // The snipe appears on tick `sight.tick` and stays in the area for two seconds; it is
+    // The Mazerat appears on tick `sight.tick` and stays in the area for two seconds; it is
     // watched for one and a half.
     const appears = (1000 * sight.tick) / TICKS_PER_SECOND;
     await page.clock.runFor(appears + 1500);
-    const frames = await stopRecording<SnipeFrame>(page);
+    const frames = await stopRecording<MazeratFrame>(page);
 
     const most = Math.max(...frames.map((f) => f.weight));
     expect(most).toBeGreaterThan(0);
-    // The frames that show the snipe: those after it appeared.
+    // The frames that show the Mazerat: those after it appeared.
     const first = frames.findIndex((f) => f.weight >= most / 2);
     const shown = frames.slice(first).filter((f) => f.weight >= most / 2);
     expect(shown.length).toBeGreaterThan(20);

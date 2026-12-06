@@ -27,7 +27,7 @@ import type { Ending } from "./screens";
 // Audio runs on the wall clock, not on Playwright's fake clock: after the page's time has
 // been moved on, a test waits on the wall clock for what was played to be heard.
 
-const TAP = "__snipesWebTap";
+const TAP = "__vermazeTap";
 
 interface Tap {
   /** Contexts created by the page. */
@@ -51,7 +51,7 @@ function installTap(name: string): void {
   ) {
     return;
   }
-  const processor = `registerProcessor("snipes-web-tap", class extends AudioWorkletProcessor {
+  const processor = `registerProcessor("vermaze-82-tap", class extends AudioWorkletProcessor {
     process(inputs) {
       for (const channel of inputs[0] ?? []) {
         for (const sample of channel) {
@@ -78,7 +78,7 @@ function installTap(name: string): void {
       Object.defineProperty(this, "destination", { value: front });
       this.audioWorklet.addModule(url).then(
         () => {
-          const node = new AudioWorkletNode(this, "snipes-web-tap");
+          const node = new AudioWorkletNode(this, "vermaze-82-tap");
           node.port.onmessage = () => {
             tap.heard++;
           };
@@ -163,7 +163,7 @@ export async function audioRenders(page: Page): Promise<boolean> {
   try {
     await listen(probe);
     await probe.goto("/");
-    await expect.poll(() => canvasLabel(probe)).toContain("Snipes Web");
+    await expect.poll(() => canvasLabel(probe)).toContain("Vermaze 82");
     // A key press, so that the page may start audio. Shift does nothing on the title (3).
     await probe.keyboard.press("Shift");
     const ok = await probe.evaluate(async (name) => {
@@ -202,7 +202,7 @@ const FIRE: Record<string, Pick<InputState, "fireX" | "fireY">> = {
   KeyS: { fireX: 0, fireY: 1 },
 };
 
-// Spec 2.5: the ticks, counted from the start of the game, on which the player fires a shot
+// Spec 2.5: the ticks, counted from the start of the game, on which the Vermazer fires a shot
 // in the run (screens.ts `gameOverRun`), with its fire key held from the first tick.
 export function fireTicks(run: Ending): number[] {
   const input = { ...NO_INPUT, ...FIRE[run.key] };
@@ -217,7 +217,7 @@ export function fireTicks(run: Ending): number[] {
   return fired;
 }
 
-// Spec 2.2: the ticks on which the player dies in the run.
+// Spec 2.2: the ticks on which the Vermazer dies in the run.
 export function deathTicks(run: Ending): number[] {
   const input = { ...NO_INPUT, ...FIRE[run.key] };
   let state = createGame(run.seed, run.skill);

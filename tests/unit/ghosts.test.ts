@@ -14,17 +14,17 @@ import {
 import { playOn as step } from "../play-on";
 
 // Spec 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.10, 4.3, 6.2 and 9.1 WP 15: ghosts, as the original's
-// "small snipes": with ghosts on, a hit on a snipe's spear half leaves a ghost on its face half.
+// "small Mazerats": with ghosts on, a hit on a Mazerat's spear half leaves a ghost on its face half.
 //
 // - `state.ghosts` holds the ghosts on the map in the order they appeared, oldest first. Each
 //   is a 2 x 2 footprint whose position (`x`, `y`) is its top-left cell (2.10), with its
-//   direction (`dx`, `dy`, as for a snipe: each -1, 0 or 1, never both 0, y growing
+//   direction (`dx`, `dy`, as for a Mazerat: each -1, 0 or 1, never both 0, y growing
 //   downwards), its turning sense `turn` (1 clockwise on the screen, -1 anticlockwise) and
 //   `straight`, whether it is in straight mode (2.4). Anything else a ghost holds is the
 //   implementation's: the tests copy it from a ghost that has just appeared, either at once
 //   (a "fresh" ghost: its first step is on the 3rd tick from then) or two ticks later (a
 //   "ready" ghost: it steps on the next tick, then every 5 ticks). A new game has no ghosts.
-// - A snipe's halves are its left and right 2 x 2 cells. Its face half is the right half when
+// - A Mazerat's halves are its left and right 2 x 2 cells. Its face half is the right half when
 //   it goes down-left, left or up-left, else the left half; the other is its spear half.
 // - Every random draw is one `nextFloat` from `state.rng`, in the order 2.4 gives, and nothing
 //   else is drawn. A random direction is item floor(v * 8) of the 8 directions clockwise from
@@ -33,19 +33,19 @@ import { playOn as step } from "../play-on";
 // - The letter's burst chance (2.6): 1/128 for D, E, I, J, O, P, S, T, W; 1/64 for F, K, L, U,
 //   V, X, Y; 1/32 for Z. The games here are at D1 (ghosts on and no other feature) unless a test
 //   says otherwise; F1 (1/64, also no other feature) where a burst is drawn.
-// - `state.lives`, `state.respawn` (0 in play, above 0 while out of play, the player coming
+// - `state.lives`, `state.respawn` (0 in play, above 0 while out of play, the Vermazer coming
 //   back on the tick it is 1) and `state.score` are as in the WP 11 to 13 tests.
 //
-// Snipes are copies of one that has just appeared, as in the WP 10 tests, so a copy takes its
-// first step on the next tick. Hives are copies of a new game's hive whose wait for the next
-// spawn (`Hive.wait`, WP 09) never runs out, unless a test gives it one.
+// Mazerats are copies of one that has just appeared, as in the WP 10 tests, so a copy takes its
+// first step on the next tick. Nests are copies of a new game's nest whose wait for the next
+// spawn (`Nest.wait`, WP 09) never runs out, unless a test gives it one.
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
-type Snipe = GameState["snipes"][number];
+type Mazerat = GameState["mazerats"][number];
 type Ghost = GameState["ghosts"][number];
 type Shot = GameState["shots"][number];
-type Turn = Snipe["turn"];
+type Turn = Mazerat["turn"];
 
 interface Box {
   readonly x: number;
@@ -54,18 +54,18 @@ interface Box {
   readonly height: number;
 }
 
-const PLAYER = 4; // the player's footprint is PLAYER x PLAYER cells (2.10)
+const VERMAZER = 4; // the Vermazer's footprint is VERMAZER x VERMAZER cells (2.10)
 const GHOST = 2; // a ghost's footprint is GHOST x GHOST cells (2.10)
-const SNIPE_W = 4; // a snipe's footprint is SNIPE_W x SNIPE_H cells (2.10)
-const SNIPE_H = 2;
-const HIVE = 4; // a hive's footprint is HIVE x HIVE cells (2.10)
-const KEEP = 3 / 4; // a snipe's keep chance (2.4)
+const MAZERAT_W = 4; // a Mazerat's footprint is MAZERAT_W x MAZERAT_H cells (2.10)
+const MAZERAT_H = 2;
+const NEST = 4; // a nest's footprint is NEST x NEST cells (2.10)
+const KEEP = 3 / 4; // a Mazerat's keep chance (2.4)
 const GHOST_POINTS = 10; // 2.7
-const SNIPE_POINTS = 10; // 2.7
+const MAZERAT_POINTS = 10; // 2.7
 const FIRST_STEP = 3; // ticks from the tick a ghost appears to its first step (2.4)
 const GHOST_TICKS = 5; // ticks from one step of a ghost to the next (2.4)
 const PATIENCE = 10 * 60 * 60; // ten minutes of ticks, the longest a test waits for a spawn
-const NEVER = Number.MAX_SAFE_INTEGER; // a hive's wait that never runs out
+const NEVER = Number.MAX_SAFE_INTEGER; // a nest's wait that never runs out
 // Spec 2.6: the burst chance of each letter with ghosts.
 const BURST: Record<string, number> = {
   ...Object.fromEntries([..."DEIJOPSTW"].map((l) => [l, 1 / 128])),
@@ -105,7 +105,7 @@ const NAMES = [
   "up-left",
 ];
 const EIGHT: [string, Dir][] = CLOCKWISE.map((d, i) => [NAMES[i], d]);
-// Spec 2.4: the directions whose face half is the snipe's right half.
+// Spec 2.4: the directions whose face half is the Mazerat's right half.
 const FACE_RIGHT: readonly Dir[] = [DOWN_LEFT, LEFT, UP_LEFT];
 
 function same(a: Dir, b: Dir): boolean {
@@ -165,12 +165,12 @@ function ghostBox(p: Point): Box {
   return { x: p.x, y: p.y, width: GHOST, height: GHOST };
 }
 
-function snipeBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: SNIPE_W, height: SNIPE_H };
+function mazeratBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: MAZERAT_W, height: MAZERAT_H };
 }
 
-function playerBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: PLAYER, height: PLAYER };
+function vermazerBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: VERMAZER, height: VERMAZER };
 }
 
 // An open grid, walls at the given cells.
@@ -249,7 +249,7 @@ function bucket(d: Dir): readonly [number, number] {
 
 const ANY = [0, 1] as const;
 const TINY = [0, 1 / 4096] as const; // below every burst chance; a random direction of up
-const KEEPS = [0, KEEP] as const; // a snipe's keep chance succeeds
+const KEEPS = [0, KEEP] as const; // a Mazerat's keep chance succeeds
 
 // A value just below and just above a chance c.
 function below(c: number): readonly [number, number] {
@@ -266,14 +266,14 @@ function above(c: number): readonly [number, number] {
 const field = grid(320, 320);
 // Where ghosts are put, in the middle of the field.
 const G = { x: 150, y: 150 };
-// The player, far from everything near G.
+// The Vermazer, far from everything near G.
 const FAR = { x: 20, y: 20 };
 
-let snipeTemplate: Snipe | undefined;
+let mazeratTemplate: Mazerat | undefined;
 
-// A snipe that has just appeared, spawned by a lone hive in an open room.
-function newSnipe(): Snipe {
-  if (snipeTemplate !== undefined) return snipeTemplate;
+// A Mazerat that has just appeared, spawned by a lone nest in an open room.
+function newMazerat(): Mazerat {
+  if (mazeratTemplate !== undefined) return mazeratTemplate;
   const room = createGrid(64, 48, ({ x, y }) =>
     x === 0 || y === 0 ? "wall" : "open",
   );
@@ -281,23 +281,23 @@ function newSnipe(): Snipe {
   let state: GameState = {
     ...game,
     maze: room,
-    player: { ...game.player, x: 4, y: 4 },
-    hives: [{ ...game.hives[0], x: 40, y: 30, hits: 0 }],
-    snipes: [],
+    vermazer: { ...game.vermazer, x: 4, y: 4 },
+    nests: [{ ...game.nests[0], x: 40, y: 30, hits: 0 }],
+    mazerats: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
-  for (let t = 0; t < PATIENCE && state.snipes.length === 0; t++) {
+  for (let t = 0; t < PATIENCE && state.mazerats.length === 0; t++) {
     state = step(state, NO_INPUT);
   }
-  if (state.snipes.length === 0) throw new Error("No snipe appeared");
-  snipeTemplate = state.snipes[0];
-  return snipeTemplate;
+  if (state.mazerats.length === 0) throw new Error("No Mazerat appeared");
+  mazeratTemplate = state.mazerats[0];
+  return mazeratTemplate;
 }
 
-// A snipe at `p` going d, that takes its first step on the next tick.
-function snipe(p: Point, d: Dir, turn: Turn = 1): Snipe {
-  return { ...newSnipe(), x: p.x, y: p.y, dx: d[0], dy: d[1], turn };
+// A Mazerat at `p` going d, that takes its first step on the next tick.
+function mazerat(p: Point, d: Dir, turn: Turn = 1): Mazerat {
+  return { ...newMazerat(), x: p.x, y: p.y, dx: d[0], dy: d[1], turn };
 }
 
 function shot(p: Point, [dx, dy]: Dir): Shot {
@@ -306,16 +306,16 @@ function shot(p: Point, [dx, dy]: Dir): Shot {
 
 interface Setup {
   readonly maze?: Grid;
-  readonly player?: Point;
+  readonly vermazer?: Point;
   readonly skill?: string;
-  readonly hives?: readonly (Point & {
+  readonly nests?: readonly (Point & {
     readonly hits?: number;
     readonly wait?: number;
   })[];
-  readonly snipes?: readonly Snipe[];
+  readonly mazerats?: readonly Mazerat[];
   readonly ghosts?: readonly Ghost[];
   readonly shots?: readonly Shot[];
-  readonly snipeShots?: readonly Shot[];
+  readonly mazeratShots?: readonly Shot[];
   readonly rng?: Rng;
   readonly lives?: number;
   readonly respawn?: number;
@@ -328,18 +328,18 @@ function arena(setup: Setup): GameState {
   return {
     ...game,
     maze: setup.maze ?? field,
-    player: { ...game.player, ...(setup.player ?? FAR) },
-    hives: (setup.hives ?? []).map((h) => ({
-      ...game.hives[0],
+    vermazer: { ...game.vermazer, ...(setup.vermazer ?? FAR) },
+    nests: (setup.nests ?? []).map((h) => ({
+      ...game.nests[0],
       x: h.x,
       y: h.y,
       hits: h.hits ?? 0,
       wait: h.wait ?? NEVER,
     })),
-    snipes: setup.snipes ?? [],
+    mazerats: setup.mazerats ?? [],
     ghosts: setup.ghosts ?? [],
     shots: setup.shots ?? [],
-    snipeShots: setup.snipeShots ?? [],
+    mazeratShots: setup.mazeratShots ?? [],
     rng: setup.rng ?? game.rng,
     lives: setup.lives ?? game.lives,
     respawn: setup.respawn ?? 0,
@@ -352,7 +352,7 @@ function run(state: GameState, ticks: number, input = NO_INPUT): GameState {
   return current;
 }
 
-// Spec 2.4: a snipe's face half and spear half (top-left cells) at `p` going d.
+// Spec 2.4: a Mazerat's face half and spear half (top-left cells) at `p` going d.
 function halves(p: Point, d: Dir): { face: Point; spear: Point } {
   const left = { x: p.x, y: p.y };
   const right = { x: p.x + 2, y: p.y };
@@ -363,19 +363,19 @@ function halves(p: Point, d: Dir): { face: Point; spear: Point } {
 
 let ghostTemplates: { fresh: Ghost; ready: Ghost } | undefined;
 
-// A ghost that has just appeared from a snipe at G going right, hit on its spear half (its
-// right half) by a player's shot that already covers it, and the same ghost two ticks later.
+// A ghost that has just appeared from a Mazerat at G going right, hit on its spear half (its
+// right half) by a Vermazer's shot that already covers it, and the same ghost two ticks later.
 function templates(): { fresh: Ghost; ready: Ghost } {
   if (ghostTemplates !== undefined) return ghostTemplates;
   let state = step(
     arena({
-      snipes: [snipe(G, RIGHT)],
+      mazerats: [mazerat(G, RIGHT)],
       shots: [shot({ x: G.x + 2, y: G.y }, DOWN)],
     }),
     NO_INPUT,
   );
   if (state.ghosts?.length !== 1) {
-    throw new Error("No ghost appeared from a hit on a snipe's spear half");
+    throw new Error("No ghost appeared from a hit on a Mazerat's spear half");
   }
   const fresh = state.ghosts[0];
   state = run(state, 2);
@@ -404,20 +404,20 @@ function ghost(p: Point, d: Dir, options: GhostOptions = {}): Ghost {
   };
 }
 
-// A guard for the tests of hits that leave no ghost: at `skill`, the same snipe hit on its
+// A guard for the tests of hits that leave no ghost: at `skill`, the same Mazerat hit on its
 // spear half does leave one.
 function expectSpearLeavesGhost(d: Dir, skill = "D1"): void {
   const after = step(
     arena({
       skill,
-      snipes: [snipe(G, d)],
+      mazerats: [mazerat(G, d)],
       shots: [shot(halves(G, d).spear, DOWN)],
     }),
     NO_INPUT,
   );
   expect(
     after.ghosts,
-    `guard: a snipe going ${name(d)} hit on its spear half at ${skill}`,
+    `guard: a Mazerat going ${name(d)} hit on its spear half at ${skill}`,
   ).toHaveLength(1);
 }
 
@@ -450,7 +450,7 @@ describe("4.3 GameState: ghosts", () => {
 
   it("does not change the state it is given while ghosts appear and step", () => {
     const state = arena({
-      snipes: [snipe({ x: 60, y: 60 }, RIGHT)],
+      mazerats: [mazerat({ x: 60, y: 60 }, RIGHT)],
       shots: [shot({ x: 62, y: 60 }, DOWN)],
       ghosts: [ghost(G, RIGHT), ghost({ x: 200, y: 90 }, UP, { turn: -1 })],
     });
@@ -469,21 +469,21 @@ describe("4.3 GameState: ghosts", () => {
   });
 });
 
-describe("2.4 Ghosts: a hit on a snipe's spear half leaves a ghost on its face half", () => {
+describe("2.4 Ghosts: a hit on a Mazerat's spear half leaves a ghost on its face half", () => {
   const turns: Turn[] = [1, -1];
   const cases = EIGHT.flatMap(([n, d]) =>
     turns.map((turn) => [n, turn, d] as const),
   );
 
   it.each(cases)(
-    "going %s, turning %d: a player's shot on the spear half",
+    "going %s, turning %d: a Vermazer's shot on the spear half",
     (_, turn, d) => {
       const { face, spear } = halves(G, d);
       const after = step(
-        arena({ snipes: [snipe(G, d, turn)], shots: [shot(spear, DOWN)] }),
+        arena({ mazerats: [mazerat(G, d, turn)], shots: [shot(spear, DOWN)] }),
         NO_INPUT,
       );
-      expect(after.snipes).toEqual([]);
+      expect(after.mazerats).toEqual([]);
       expect(after.shots).toEqual([]);
       expect(after.ghosts).toHaveLength(1);
       expect(after.ghosts[0]).toMatchObject({
@@ -498,62 +498,62 @@ describe("2.4 Ghosts: a hit on a snipe's spear half leaves a ghost on its face h
   );
 
   it.each(EIGHT)(
-    "going %s: a player's shot that enters only the spear half on its move",
+    "going %s: a Vermazer's shot that enters only the spear half on its move",
     (_, d) => {
       const { face, spear } = halves(G, d);
       // From the side away from the face: it moves onto the spear half's outer column.
       const from =
         spear.x > face.x
-          ? shot({ x: G.x + SNIPE_W, y: G.y }, LEFT)
+          ? shot({ x: G.x + MAZERAT_W, y: G.y }, LEFT)
           : shot({ x: G.x - 2, y: G.y }, RIGHT);
       const after = step(
-        arena({ snipes: [snipe(G, d)], shots: [from] }),
+        arena({ mazerats: [mazerat(G, d)], shots: [from] }),
         NO_INPUT,
       );
-      expect(after.snipes).toEqual([]);
+      expect(after.mazerats).toEqual([]);
       expect(after.ghosts.map(look)).toEqual([expected(face, d, false)]);
     },
   );
 
-  it.each(EIGHT)("going %s: a snipe's shot on the spear half", (_, d) => {
+  it.each(EIGHT)("going %s: a Mazerat's shot on the spear half", (_, d) => {
     const { face, spear } = halves(G, d);
     const after = step(
-      arena({ snipes: [snipe(G, d)], snipeShots: [shot(spear, DOWN)] }),
+      arena({ mazerats: [mazerat(G, d)], mazeratShots: [shot(spear, DOWN)] }),
       NO_INPUT,
     );
-    expect(after.snipes).toEqual([]);
-    expect(after.snipeShots).toEqual([]);
+    expect(after.mazerats).toEqual([]);
+    expect(after.mazeratShots).toEqual([]);
     expect(after.ghosts.map(look)).toEqual([expected(face, d, false)]);
   });
 
   it("two shots on the spear half on one tick leave one ghost", () => {
     const after = step(
       arena({
-        snipes: [snipe(G, RIGHT)],
+        mazerats: [mazerat(G, RIGHT)],
         shots: [shot({ x: G.x + 2, y: G.y }, DOWN)],
-        snipeShots: [shot({ x: G.x + 2, y: G.y }, UP)],
+        mazeratShots: [shot({ x: G.x + 2, y: G.y }, UP)],
       }),
       NO_INPUT,
     );
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.ghosts.map(look)).toEqual([expected(G, RIGHT, false)]);
   });
 
-  it("the ghost takes the snipe's place, so the number of enemies does not change", () => {
+  it("the ghost takes the Mazerat's place, so the number of enemies does not change", () => {
     const state = arena({
-      snipes: [
-        snipe({ x: 40, y: 260 }, UP),
-        snipe(G, LEFT),
-        snipe({ x: 260, y: 40 }, DOWN),
+      mazerats: [
+        mazerat({ x: 40, y: 260 }, UP),
+        mazerat(G, LEFT),
+        mazerat({ x: 260, y: 40 }, DOWN),
       ],
       ghosts: [ghost({ x: 260, y: 260 }, LEFT, { fresh: true })],
       shots: [shot({ x: G.x, y: G.y }, DOWN)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toHaveLength(2);
+    expect(after.mazerats).toHaveLength(2);
     expect(after.ghosts).toHaveLength(2);
-    expect(after.snipes.length + after.ghosts.length).toBe(
-      state.snipes.length + state.ghosts.length,
+    expect(after.mazerats.length + after.ghosts.length).toBe(
+      state.mazerats.length + state.ghosts.length,
     );
   });
 
@@ -564,12 +564,12 @@ describe("2.4 Ghosts: a hit on a snipe's spear half leaves a ghost on its face h
         const after = step(
           arena({
             skill,
-            snipes: [snipe(G, DOWN_LEFT)],
+            mazerats: [mazerat(G, DOWN_LEFT)],
             shots: [shot(G, DOWN)],
           }),
           NO_INPUT,
         );
-        expect(after.snipes, skill).toEqual([]);
+        expect(after.mazerats, skill).toEqual([]);
         expect(after.ghosts.length, skill).toBe(letter in BURST ? 1 : 0);
       }
     }
@@ -581,10 +581,10 @@ describe("2.4 Ghosts: no ghost from a hit on the face half, on both halves, or w
     const { face } = halves(G, d);
     for (const s of [
       { shots: [shot(face, DOWN)] },
-      { snipeShots: [shot(face, DOWN)] },
+      { mazeratShots: [shot(face, DOWN)] },
     ]) {
-      const after = step(arena({ snipes: [snipe(G, d)], ...s }), NO_INPUT);
-      expect(after.snipes).toEqual([]);
+      const after = step(arena({ mazerats: [mazerat(G, d)], ...s }), NO_INPUT);
+      expect(after.mazerats).toEqual([]);
       expect(after.ghosts).toEqual([]);
     }
     expectSpearLeavesGhost(d);
@@ -596,11 +596,14 @@ describe("2.4 Ghosts: no ghost from a hit on the face half, on both halves, or w
       const { face, spear } = halves(G, d);
       for (const s of [
         { shots: [shot(spear, DOWN), shot(face, UP)] },
-        { shots: [shot(face, UP)], snipeShots: [shot(spear, DOWN)] },
-        { shots: [shot(spear, UP)], snipeShots: [shot(face, DOWN)] },
+        { shots: [shot(face, UP)], mazeratShots: [shot(spear, DOWN)] },
+        { shots: [shot(spear, UP)], mazeratShots: [shot(face, DOWN)] },
       ]) {
-        const after = step(arena({ snipes: [snipe(G, d)], ...s }), NO_INPUT);
-        expect(after.snipes).toEqual([]);
+        const after = step(
+          arena({ mazerats: [mazerat(G, d)], ...s }),
+          NO_INPUT,
+        );
+        expect(after.mazerats).toEqual([]);
         expect(after.ghosts).toEqual([]);
       }
       expectSpearLeavesGhost(d);
@@ -608,15 +611,19 @@ describe("2.4 Ghosts: no ghost from a hit on the face half, on both halves, or w
   );
 
   it.each(["A1", "B5", "C9", "G1", "H2", "M3", "N4", "Q5", "R6"])(
-    "with ghosts off (%s) a shot on the spear half just kills the snipe",
+    "with ghosts off (%s) a shot on the spear half just kills the Mazerat",
     (skill) => {
       for (const [, d] of EIGHT) {
         const { spear } = halves(G, d);
         const after = step(
-          arena({ skill, snipes: [snipe(G, d)], shots: [shot(spear, DOWN)] }),
+          arena({
+            skill,
+            mazerats: [mazerat(G, d)],
+            shots: [shot(spear, DOWN)],
+          }),
           NO_INPUT,
         );
-        expect(after.snipes, name(d)).toEqual([]);
+        expect(after.mazerats, name(d)).toEqual([]);
         expect(after.ghosts, name(d)).toEqual([]);
         // The same hit with ghosts on: letter D, the same digit.
         expectSpearLeavesGhost(d, `D${skill[1]}`);
@@ -635,12 +642,12 @@ describe("2.4 Ghosts / 2.5 Bullets: a shot over both halves counts as the half i
       const leftIsSpear = FACE_RIGHT.some((f) => same(f, d));
       const after = step(
         arena({
-          snipes: [snipe(G, d)],
+          mazerats: [mazerat(G, d)],
           shots: [shot({ x: G.x + 1, y: G.y }, DOWN)],
         }),
         NO_INPUT,
       );
-      expect(after.snipes).toEqual([]);
+      expect(after.mazerats).toEqual([]);
       expect(after.ghosts.map(look)).toEqual(
         leftIsSpear ? [expected(face, d, false)] : [],
       );
@@ -655,10 +662,13 @@ describe("2.4 Ghosts / 2.5 Bullets: a shot over both halves counts as the half i
       const leftIsSpear = FACE_RIGHT.some((f) => same(f, d));
       for (const s of [
         { shots: [shot({ x: G.x + 1, y: G.y - 2 }, DOWN)] },
-        { snipeShots: [shot({ x: G.x + 1, y: G.y + SNIPE_H }, UP)] },
+        { mazeratShots: [shot({ x: G.x + 1, y: G.y + MAZERAT_H }, UP)] },
       ]) {
-        const after = step(arena({ snipes: [snipe(G, d)], ...s }), NO_INPUT);
-        expect(after.snipes).toEqual([]);
+        const after = step(
+          arena({ mazerats: [mazerat(G, d)], ...s }),
+          NO_INPUT,
+        );
+        expect(after.mazerats).toEqual([]);
         expect(after.ghosts.map(look)).toEqual(
           leftIsSpear ? [expected(face, d, false)] : [],
         );
@@ -671,7 +681,7 @@ describe("2.4 Ghosts / 2.5 Bullets: a shot over both halves counts as the half i
     // Going right, the spear half is the right one: one cell of it is enough for a ghost.
     const right = step(
       arena({
-        snipes: [snipe(G, RIGHT)],
+        mazerats: [mazerat(G, RIGHT)],
         shots: [shot({ x: G.x + 3, y: G.y - 1 }, UP)],
       }),
       NO_INPUT,
@@ -680,12 +690,12 @@ describe("2.4 Ghosts / 2.5 Bullets: a shot over both halves counts as the half i
     // One cell of the face half is not.
     const left = step(
       arena({
-        snipes: [snipe(G, RIGHT)],
+        mazerats: [mazerat(G, RIGHT)],
         shots: [shot({ x: G.x - 1, y: G.y + 1 }, DOWN)],
       }),
       NO_INPUT,
     );
-    expect(left.snipes).toEqual([]);
+    expect(left.mazerats).toEqual([]);
     expect(left.ghosts).toEqual([]);
   });
 });
@@ -695,14 +705,14 @@ describe("2.4 Ghosts: the order of appearance", () => {
   const B = { x: 200, y: 60 };
   const old = { x: 260, y: 260 };
 
-  it("a new ghost comes after the ghosts already there; ghosts of one tick in their snipes' order", () => {
+  it("a new ghost comes after the ghosts already there; ghosts of one tick in their Mazerats' order", () => {
     for (const order of [
-      [snipe(A, RIGHT), snipe(B, LEFT)],
-      [snipe(B, LEFT), snipe(A, RIGHT)],
+      [mazerat(A, RIGHT), mazerat(B, LEFT)],
+      [mazerat(B, LEFT), mazerat(A, RIGHT)],
     ]) {
       const after = step(
         arena({
-          snipes: order,
+          mazerats: order,
           ghosts: [ghost(old, UP, { fresh: true })],
           shots: [
             shot(halves(A, RIGHT).spear, DOWN),
@@ -719,14 +729,14 @@ describe("2.4 Ghosts: the order of appearance", () => {
   it("a ghost that appears later comes after the earlier ones", () => {
     let state = step(
       arena({
-        snipes: [snipe(A, RIGHT), snipe(B, LEFT)],
+        mazerats: [mazerat(A, RIGHT), mazerat(B, LEFT)],
         shots: [shot(halves(B, LEFT).spear, DOWN)],
       }),
       NO_INPUT,
     );
     expect(state.ghosts.map(where)).toEqual([halves(B, LEFT).face]);
-    // The other snipe, wherever it went, is hit on its spear half on the next tick.
-    const s = state.snipes[0];
+    // The other Mazerat, wherever it went, is hit on its spear half on the next tick.
+    const s = state.mazerats[0];
     state = step(
       { ...state, shots: [shot(halves(s, dirOf(s)).spear, DOWN)] },
       NO_INPUT,
@@ -736,25 +746,25 @@ describe("2.4 Ghosts: the order of appearance", () => {
   });
 });
 
-describe("2.3 Hives / 2.4 Ghosts: hives spawn only snipes, and ghosts count toward the enemy cap", () => {
+describe("2.3 Nests / 2.4 Ghosts: nests spawn only Mazerats, and ghosts count toward the enemy cap", () => {
   it.each(["D1", "F5", "Z9"])(
-    "a hive at %s spawns snipes, never ghosts",
+    "a nest at %s spawns Mazerats, never ghosts",
     (skill) => {
       let state = arena({
         skill,
-        player: { x: 250, y: 250 },
-        hives: [{ x: 40, y: 30, wait: 0 }],
+        vermazer: { x: 250, y: 250 },
+        nests: [{ x: 40, y: 30, wait: 0 }],
       });
-      for (let t = 0; t < PATIENCE && state.snipes.length < 3; t++) {
-        const before = state.snipes.length;
-        // Nothing is ever hit: the snipes' shots are taken away as they appear.
-        state = { ...step(state, NO_INPUT), snipeShots: [] };
+      for (let t = 0; t < PATIENCE && state.mazerats.length < 3; t++) {
+        const before = state.mazerats.length;
+        // Nothing is ever hit: the Mazerats' shots are taken away as they appear.
+        state = { ...step(state, NO_INPUT), mazeratShots: [] };
         expect(state.ghosts, `tick ${t}`).toEqual([]);
-        expect(state.snipes.length - before).toBeLessThanOrEqual(1);
+        expect(state.mazerats.length - before).toBeLessThanOrEqual(1);
       }
-      expect(state.snipes.length).toBeGreaterThanOrEqual(3);
-      // Guard: ghosts are on, so a spawned snipe hit on its spear half leaves one.
-      const s = state.snipes[0];
+      expect(state.mazerats.length).toBeGreaterThanOrEqual(3);
+      // Guard: ghosts are on, so a spawned Mazerat hit on its spear half leaves one.
+      const s = state.mazerats[0];
       const hit = step(
         { ...state, shots: [shot(halves(s, dirOf(s)).spear, DOWN)] },
         NO_INPUT,
@@ -771,8 +781,8 @@ describe("2.3 Hives / 2.4 Ghosts: hives spawn only snipes, and ghosts count towa
   function shutIn(count: number): GameState {
     return arena({
       maze,
-      player: { x: 250, y: 250 },
-      hives: [{ x: 40, y: 30, wait: 0 }],
+      vermazer: { x: 250, y: 250 },
+      nests: [{ x: 40, y: 30, wait: 0 }],
       ghosts: Array.from({ length: count }, (_, i) =>
         ghost(hole, CLOCKWISE[i % 8], { turn: i % 2 === 0 ? 1 : -1 }),
       ),
@@ -782,37 +792,37 @@ describe("2.3 Hives / 2.4 Ghosts: hives spawn only snipes, and ghosts count towa
   function untilSpawn(state: GameState): { state: GameState; ticks: number } {
     let current = state;
     for (let t = 1; t <= PATIENCE; t++) {
-      current = { ...step(current, NO_INPUT), snipeShots: [] };
-      if (current.snipes.length > 0) return { state: current, ticks: t };
+      current = { ...step(current, NO_INPUT), mazeratShots: [] };
+      if (current.mazerats.length > 0) return { state: current, ticks: t };
     }
-    throw new Error("No snipe appeared");
+    throw new Error("No Mazerat appeared");
   }
 
-  it("with 9 ghosts at D1 a hive spawns one snipe, and no more", () => {
+  it("with 9 ghosts at D1 a nest spawns one Mazerat, and no more", () => {
     const { state, ticks } = untilSpawn(shutIn(9));
-    expect(state.snipes).toHaveLength(1);
+    expect(state.mazerats).toHaveLength(1);
     expect(state.ghosts).toHaveLength(9);
     let current = state;
     for (let t = 0; t < 3 * ticks + 600; t++) {
-      current = { ...step(current, NO_INPUT), snipeShots: [] };
-      expect(current.snipes.length + current.ghosts.length).toBeLessThanOrEqual(
-        10,
-      );
+      current = { ...step(current, NO_INPUT), mazeratShots: [] };
+      expect(
+        current.mazerats.length + current.ghosts.length,
+      ).toBeLessThanOrEqual(10);
     }
   });
 
-  it("with 10 ghosts at D1 a hive spawns nothing", () => {
+  it("with 10 ghosts at D1 a nest spawns nothing", () => {
     const { ticks } = untilSpawn(shutIn(9));
     let state = shutIn(10);
     for (let t = 0; t < 3 * ticks + 600; t++) {
-      state = { ...step(state, NO_INPUT), snipeShots: [] };
-      expect(state.snipes, `tick ${t}`).toEqual([]);
+      state = { ...step(state, NO_INPUT), mazeratShots: [] };
+      expect(state.mazerats, `tick ${t}`).toEqual([]);
       expect(state.ghosts).toHaveLength(10);
     }
   });
 });
 
-describe("2.1 Maze / 2.4 Ghosts: walls, hives, corner gaps and the player in play block a ghost; snipes and ghosts do not", () => {
+describe("2.1 Maze / 2.4 Ghosts: walls, nests, corner gaps and the Vermazer in play block a ghost; Mazerats and ghosts do not", () => {
   // A ghost at G in straight mode going down-right tries that way first, without drawing
   // anything (2.4 step 2). When it is open it moves there and stays in straight mode; when it
   // is blocked straight mode turns off and it tries down next (turning clockwise).
@@ -843,8 +853,8 @@ describe("2.1 Maze / 2.4 Ghosts: walls, hives, corner gaps and the player in pla
     expect(look(after.ghosts[0])).toEqual(expected(plus(G, DOWN), DOWN, false));
   });
 
-  it("is blocked by a hive under any cell of its footprint", () => {
-    const after = tryDownRight({ hives: [{ x: G.x + 2, y: G.y + 2 }] });
+  it("is blocked by a nest under any cell of its footprint", () => {
+    const after = tryDownRight({ nests: [{ x: G.x + 2, y: G.y + 2 }] });
     expect(look(after.ghosts[0])).toEqual(expected(plus(G, DOWN), DOWN, false));
   });
 
@@ -859,53 +869,53 @@ describe("2.1 Maze / 2.4 Ghosts: walls, hives, corner gaps and the player in pla
     expect(look(after.ghosts[0])).toEqual(expected(plus(G, LEFT), LEFT, false));
   });
 
-  it("counts a hive like a wall in the corner-gap test", () => {
+  it("counts a nest like a wall in the corner-gap test", () => {
     const withWall = tryDownRight({
       maze: grid(320, 320, [downward]),
-      hives: [{ x: across.x, y: across.y - HIVE + 1 }],
+      nests: [{ x: across.x, y: across.y - NEST + 1 }],
     });
     expect(look(withWall.ghosts[0])).toEqual(
       expected(plus(G, LEFT), LEFT, false),
     );
-    const twoHives = tryDownRight({
-      hives: [
-        { x: across.x, y: across.y - HIVE + 1 },
-        { x: downward.x - HIVE + 1, y: downward.y },
+    const twoNests = tryDownRight({
+      nests: [
+        { x: across.x, y: across.y - NEST + 1 },
+        { x: downward.x - NEST + 1, y: downward.y },
       ],
     });
-    expect(look(twoHives.ghosts[0])).toEqual(
+    expect(look(twoNests.ghosts[0])).toEqual(
       expected(plus(G, LEFT), LEFT, false),
     );
   });
 
-  it("does not count the player in the corner-gap test", () => {
-    // The player covers the cell only the horizontal position covers; a wall the one only the
+  it("does not count the Vermazer in the corner-gap test", () => {
+    // The Vermazer covers the cell only the horizontal position covers; a wall the one only the
     // vertical position covers. The diagonal position is clear of both.
     const after = tryDownRight({
       maze: grid(320, 320, [downward]),
-      player: { x: across.x, y: across.y - PLAYER + 1 },
+      vermazer: { x: across.x, y: across.y - VERMAZER + 1 },
     });
     expect(look(after.ghosts[0])).toEqual(expected(DIAGONAL, DOWN_RIGHT, true));
     expect(after.respawn).toBe(0);
   });
 
-  it("is blocked by the player in play, not by the player out of play", () => {
-    const player = { x: G.x + 2, y: G.y + 2 };
-    const inPlay = tryDownRight({ player });
+  it("is blocked by the Vermazer in play, not by the Vermazer out of play", () => {
+    const vermazer = { x: G.x + 2, y: G.y + 2 };
+    const inPlay = tryDownRight({ vermazer });
     expect(look(inPlay.ghosts[0])).toEqual(
       expected(plus(G, DOWN), DOWN, false),
     );
     expect(inPlay.lives).toBe(arena({}).lives);
-    const out = tryDownRight({ player, respawn: 60 });
+    const out = tryDownRight({ vermazer, respawn: 60 });
     expect(look(out.ghosts[0])).toEqual(expected(DIAGONAL, DOWN_RIGHT, true));
   });
 
-  it("is not blocked by a snipe", () => {
-    // Wherever the snipe steps first, it still covers a cell of the diagonal position.
-    const after = tryDownRight({ snipes: [snipe(DIAGONAL, RIGHT)] });
+  it("is not blocked by a Mazerat", () => {
+    // Wherever the Mazerat steps first, it still covers a cell of the diagonal position.
+    const after = tryDownRight({ mazerats: [mazerat(DIAGONAL, RIGHT)] });
     expect(look(after.ghosts[0])).toEqual(expected(DIAGONAL, DOWN_RIGHT, true));
     expect(
-      overlaps(field, ghostBox(after.ghosts[0]), snipeBox(after.snipes[0])),
+      overlaps(field, ghostBox(after.ghosts[0]), mazeratBox(after.mazerats[0])),
     ).toBe(true);
   });
 
@@ -947,16 +957,16 @@ describe("2.1 Maze / 2.4 Ghosts: walls, hives, corner gaps and the player in pla
   });
 
   it("a ghost that heads into a wall by the heading rule does not go there", () => {
-    // With the player 16 cells right and down, the ghost heads down-right (2.4 sub-step 1.6).
-    const player = { x: G.x + 16, y: G.y + 16 };
+    // With the Vermazer 16 cells right and down, the ghost heads down-right (2.4 sub-step 1.6).
+    const vermazer = { x: G.x + 16, y: G.y + 16 };
     const open = step(
-      arena({ player, ghosts: [ghost(G, LEFT)], rng: rngIn(bucket(UP)) }),
+      arena({ vermazer, ghosts: [ghost(G, LEFT)], rng: rngIn(bucket(UP)) }),
       NO_INPUT,
     );
     expect(look(open.ghosts[0])).toEqual(expected(DIAGONAL, DOWN_RIGHT, false));
     const state = arena({
       maze: grid(320, 320, [{ x: G.x + 2, y: G.y + 2 }]),
-      player,
+      vermazer,
       ghosts: [ghost(G, LEFT)],
       rng: rngIn(bucket(UP)),
     });
@@ -968,10 +978,10 @@ describe("2.1 Maze / 2.4 Ghosts: walls, hives, corner gaps and the player in pla
 
 describe("2.4 Ghosts: the first step 3 ticks after it appears, then one every 5", () => {
   it("in the open, it steps on the 3rd tick after it appears and every 5th after that", () => {
-    // The ghost appears on tick 1 and heads for the player, far down-right, every step.
+    // The ghost appears on tick 1 and heads for the Vermazer, far down-right, every step.
     let state = arena({
-      player: { x: G.x + 60, y: G.y + 45 },
-      snipes: [snipe(G, RIGHT)],
+      vermazer: { x: G.x + 60, y: G.y + 45 },
+      mazerats: [mazerat(G, RIGHT)],
       shots: [shot({ x: G.x + 2, y: G.y }, DOWN)],
     });
     const moves: number[] = [];
@@ -991,12 +1001,12 @@ describe("2.4 Ghosts: the first step 3 ticks after it appears, then one every 5"
   });
 
   it("steps every 5 ticks whether or not it moves", () => {
-    // Shut in a hole, near the player: every step draws a random direction (2.4 sub-step
+    // Shut in a hole, near the Vermazer: every step draws a random direction (2.4 sub-step
     // 1.7) and moves nowhere.
     const hole = { x: 100, y: 100 };
     let state = arena({
       maze: grid(320, 320, ring(hole)),
-      player: { x: 110, y: 108 },
+      vermazer: { x: 110, y: 108 },
       ghosts: [ghost(hole, UP)],
     });
     const draws: number[] = [];
@@ -1024,8 +1034,8 @@ describe("2.4 Ghosts: the first step 3 ticks after it appears, then one every 5"
 });
 
 describe("2.4 Ghosts: each step of the heading rule, with straight mode off", () => {
-  // The ghost at G, not in straight mode, with the player at G + (dx, dy). X = floor(|dx| / 2),
-  // Y = floor(|dy| / 2), and P is the direction to the player (2.4). None of these steps draws
+  // The ghost at G, not in straight mode, with the Vermazer at G + (dx, dy). X = floor(|dx| / 2),
+  // Y = floor(|dy| / 2), and P is the direction to the Vermazer (2.4). None of these steps draws
   // anything, and none of them is blocked or bursts.
   const cases: [rule: string, dx: number, dy: number, goes: Dir][] = [
     ["1.6: the diagonal P", 40, 30, DOWN_RIGHT],
@@ -1064,7 +1074,7 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
     for (const turn of [1, -1] as const) {
       for (const [, d] of [EIGHT[0], EIGHT[3], EIGHT[6]]) {
         const state = arena({
-          player: { x: G.x + dx, y: G.y + dy },
+          vermazer: { x: G.x + dx, y: G.y + dy },
           ghosts: [ghost(G, d, { turn })],
           rng: rngIn(TINY),
         });
@@ -1108,7 +1118,7 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
   it.each(fallbacks)("%s: P turned the other way", (_, dx, dy, wall, goes) => {
     const state = arena({
       maze: grid(320, 320, [wall]),
-      player: { x: G.x + dx, y: G.y + dy },
+      vermazer: { x: G.x + dx, y: G.y + dy },
       ghosts: [ghost(G, UP)],
       rng: rngIn(TINY),
     });
@@ -1124,7 +1134,7 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
     ]) {
       const state = arena({
         maze: grid(320, 320, [{ x: G.x + 2, y: G.y + 2 }]),
-        player: { x: G.x + dx, y: G.y + dy },
+        vermazer: { x: G.x + dx, y: G.y + dy },
         ghosts: [ghost(G, LEFT)],
         rng: rngIn(bucket(UP)),
       });
@@ -1144,7 +1154,7 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
     ]) {
       const state = arena({
         maze: grid(320, 320, [{ x: G.x + 2, y: G.y + 2 }]),
-        player: { x: G.x + dx, y: G.y + dy },
+        vermazer: { x: G.x + dx, y: G.y + dy },
         ghosts: [ghost(G, LEFT)],
         rng: rngIn(bucket(UP)),
       });
@@ -1162,7 +1172,7 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
         { x: G.x + 2, y: G.y + 2 },
         { x: G.x + 2, y: G.y - 1 },
       ]),
-      player: { x: G.x + 40, y: G.y },
+      vermazer: { x: G.x + 40, y: G.y },
       ghosts: [ghost(G, LEFT)],
       rng: rngIn(bucket(LEFT)),
     });
@@ -1173,7 +1183,7 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
   });
 
   it("2: from the random direction it turns one-eighth at a time in its own sense; the first blocked try turns straight mode off", () => {
-    // A wall below the ghost blocks down-left, down and down-right; the player is down-right.
+    // A wall below the ghost blocks down-left, down and down-right; the Vermazer is down-right.
     const wall = Array.from({ length: 13 }, (_, i) => ({
       x: G.x - 6 + i,
       y: G.y + 2,
@@ -1184,7 +1194,7 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
     ] as const) {
       const state = arena({
         maze: grid(320, 320, wall),
-        player: { x: G.x + 40, y: G.y + 30 },
+        vermazer: { x: G.x + 40, y: G.y + 30 },
         ghosts: [ghost(G, UP, { turn })],
         rng: rngIn(bucket(DOWN)),
       });
@@ -1204,7 +1214,7 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
       for (const [, d] of EIGHT) {
         const state = arena({
           maze: grid(320, 320, ring(hole)),
-          player: { x: 110, y: 108 },
+          vermazer: { x: 110, y: 108 },
           ghosts: [ghost(hole, RIGHT, { turn })],
           rng: rngIn(bucket(d)),
         });
@@ -1219,9 +1229,9 @@ describe("2.4 Ghosts: each step of the heading rule, with straight mode off", ()
 });
 
 describe("2.4 Ghosts: straight mode", () => {
-  it("keeps going its way without drawing, whatever the way to the player", () => {
+  it("keeps going its way without drawing, whatever the way to the Vermazer", () => {
     let state = arena({
-      player: { x: G.x + 40, y: G.y + 30 },
+      vermazer: { x: G.x + 40, y: G.y + 30 },
       ghosts: [ghost(G, LEFT, { straight: true })],
       rng: rngIn(TINY),
     });
@@ -1244,7 +1254,7 @@ describe("2.4 Ghosts: straight mode", () => {
     ] as const) {
       const state = arena({
         maze: grid(320, 320, walls),
-        player: { x: G.x + 40, y: G.y + 30 },
+        vermazer: { x: G.x + 40, y: G.y + 30 },
         ghosts: [ghost(G, RIGHT, { turn, straight: true })],
         rng: rngIn(TINY),
       });
@@ -1261,7 +1271,7 @@ describe("2.4 Ghosts: straight mode", () => {
     for (const turn of [1, -1] as const) {
       const state = arena({
         maze: grid(320, 320, ring(hole)),
-        player: { x: 110, y: 108 },
+        vermazer: { x: 110, y: 108 },
         ghosts: [ghost(hole, DOWN, { turn, straight: true })],
         rng: rngIn(TINY),
       });
@@ -1275,7 +1285,7 @@ describe("2.4 Ghosts: straight mode", () => {
   });
 
   it("turned on by a blocked candidate, it goes on until it is blocked, then follows the heading rule again", () => {
-    // The player is far down-right (X + Y = 35), a wall blocks the first diagonal step, the
+    // The Vermazer is far down-right (X + Y = 35), a wall blocks the first diagonal step, the
     // random direction is up, and a wall row three rows up stops the ghost.
     const row = Array.from({ length: 21 }, (_, i) => ({
       x: G.x - 10 + i,
@@ -1283,7 +1293,7 @@ describe("2.4 Ghosts: straight mode", () => {
     }));
     let state = arena({
       maze: grid(320, 320, [{ x: G.x + 2, y: G.y + 2 }, ...row]),
-      player: { x: G.x + 40, y: G.y + 30 },
+      vermazer: { x: G.x + 40, y: G.y + 30 },
       ghosts: [ghost(G, LEFT)],
       rng: rngIn(bucket(UP), TINY),
     });
@@ -1296,37 +1306,37 @@ describe("2.4 Ghosts: straight mode", () => {
     expect(seen).toEqual([
       // 1.7: blocked down-right, straight mode on, up at random.
       expected(plus(G, UP), UP, true),
-      // 2: up again, though the player is down-right.
+      // 2: up again, though the Vermazer is down-right.
       expected(plus(G, UP, 2), UP, true),
       // 2: up is blocked by the wall row, and up-right too: straight mode off, right.
       expected({ x: G.x + 1, y: G.y - 2 }, RIGHT, false),
-      // 1.6: down-right toward the player again.
+      // 1.6: down-right toward the Vermazer again.
       expected({ x: G.x + 2, y: G.y - 1 }, DOWN_RIGHT, false),
     ]);
     expect(drawsUsed(rng, state.rng)).toBe(1);
   });
 });
 
-describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal may burst", () => {
-  // The player at PL covers columns and rows 100 to 103. From each of these spots, X = Y = 1,
-  // the direction to the player is the diagonal named, and one step that way overlaps the
-  // player's footprint. From up-left (inside the player's footprint) every way is blocked.
+describe("2.4 Ghosts / 2.2 Vermazer: a ghost blocked by the Vermazer on a diagonal may burst", () => {
+  // The Vermazer at PL covers columns and rows 100 to 103. From each of these spots, X = Y = 1,
+  // the direction to the Vermazer is the diagonal named, and one step that way overlaps the
+  // Vermazer's footprint. From up-left (inside the Vermazer's footprint) every way is blocked.
   const PL = { x: 100, y: 100 };
   const SPOTS: [string, Dir, Point][] = [
     ["down-right", DOWN_RIGHT, { x: 98, y: 98 }],
     ["up-right", UP_RIGHT, { x: 98, y: 102 }],
     ["down-left", DOWN_LEFT, { x: 102, y: 98 }],
-    ["up-left, overlapping the player", UP_LEFT, { x: 102, y: 102 }],
+    ["up-left, overlapping the Vermazer", UP_LEFT, { x: 102, y: 102 }],
   ];
   const F = BURST.F;
 
   it.each(SPOTS)(
-    "toward the player %s: on success the ghost and the player die, with no points",
+    "toward the Vermazer %s: on success the ghost and the Vermazer die, with no points",
     (_, __, at) => {
       const state = arena({
         skill: "F1",
-        player: PL,
-        hives: [{ x: 250, y: 250 }],
+        vermazer: PL,
+        nests: [{ x: 250, y: 250 }],
         ghosts: [ghost(at, LEFT)],
         rng: rngIn(below(F), ANY),
       });
@@ -1340,13 +1350,13 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
   );
 
   it.each(SPOTS)(
-    "toward the player %s: on failure the candidate is P, blocked by the player, and it skips the side steps",
+    "toward the Vermazer %s: on failure the candidate is P, blocked by the Vermazer, and it skips the side steps",
     (_, __, at) => {
       // P is blocked: 1.7 draws a random direction (up) and step 2 goes on from there. The
       // side step of sub-step 1.2 (Y = 1) is never tried.
       const state = arena({
         skill: "F1",
-        player: PL,
+        vermazer: PL,
         ghosts: [ghost(at, LEFT)],
         rng: rngIn(above(F), bucket(UP)),
       });
@@ -1355,7 +1365,7 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
       expect(after.respawn).toBe(0);
       expect(drawsUsed(state.rng, after.rng)).toBe(2);
       const up = plus(at, UP);
-      const free = !overlaps(field, ghostBox(up), playerBox(PL));
+      const free = !overlaps(field, ghostBox(up), vermazerBox(PL));
       expect(look(after.ghosts[0])).toEqual(
         // WP 16c: with every way blocked it ends on up, where it started trying (2.4).
         free ? expected(up, UP, false) : expected(at, UP, false),
@@ -1371,7 +1381,7 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
       const bursts = step(
         arena({
           skill: `${letter}1`,
-          player: PL,
+          vermazer: PL,
           ghosts: [ghost(at, LEFT)],
           rng: rngIn(below(c), ANY),
         }),
@@ -1382,7 +1392,7 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
       const holds = step(
         arena({
           skill: `${letter}1`,
-          player: PL,
+          vermazer: PL,
           ghosts: [ghost(at, LEFT)],
           rng: rngIn(above(c), bucket(UP)),
         }),
@@ -1393,7 +1403,7 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     },
   );
 
-  it("draws nothing when one step toward the player does not reach it", () => {
+  it("draws nothing when one step toward the Vermazer does not reach it", () => {
     for (const [at, goes, to] of [
       // X = Y = 2: 1.6, down-right.
       [{ x: 96, y: 96 }, DOWN_RIGHT, { x: 97, y: 97 }],
@@ -1402,7 +1412,7 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     ] as const) {
       const state = arena({
         skill: "Z1",
-        player: PL,
+        vermazer: PL,
         ghosts: [ghost(at, LEFT)],
         rng: rngIn(TINY),
       });
@@ -1413,13 +1423,13 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     }
   });
 
-  it("draws no burst chance when the way to the player is straight, even next to it", () => {
-    // P is right (dy = -1); both 1.3 tries overlap the player, so 1.7 draws a random
+  it("draws no burst chance when the way to the Vermazer is straight, even next to it", () => {
+    // P is right (dy = -1); both 1.3 tries overlap the Vermazer, so 1.7 draws a random
     // direction (up), the only draw.
     const at = { x: 98, y: 101 };
     const state = arena({
       skill: "Z1",
-      player: PL,
+      vermazer: PL,
       ghosts: [ghost(at, LEFT)],
       rng: rngIn(TINY),
     });
@@ -1433,7 +1443,7 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     const at = { x: 98, y: 98 };
     const state = arena({
       skill: "Z1",
-      player: PL,
+      vermazer: PL,
       ghosts: [ghost(at, UP, { straight: true })],
       rng: rngIn(TINY),
     });
@@ -1443,11 +1453,11 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     expect(drawsUsed(state.rng, after.rng)).toBe(0);
   });
 
-  it("draws no burst chance and is not blocked while the player is out of play", () => {
+  it("draws no burst chance and is not blocked while the Vermazer is out of play", () => {
     for (const [ghosts, to, goes, straight] of [
-      // Measured to where the player died: Y = 1, so right (1.2).
+      // Measured to where the Vermazer died: Y = 1, so right (1.2).
       [[ghost({ x: 98, y: 98 }, LEFT)], { x: 99, y: 98 }, RIGHT, false],
-      // Straight down-right, onto where the player died.
+      // Straight down-right, onto where the Vermazer died.
       [
         [ghost({ x: 98, y: 98 }, DOWN_RIGHT, { straight: true })],
         { x: 99, y: 99 },
@@ -1457,7 +1467,7 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     ] as const) {
       const state = arena({
         skill: "Z1",
-        player: PL,
+        vermazer: PL,
         respawn: 60,
         ghosts,
         rng: rngIn(TINY),
@@ -1469,11 +1479,11 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     }
   });
 
-  it("a player killed by a snipe's shot earlier in the tick blocks no ghost and causes no draw", () => {
+  it("a Vermazer killed by a Mazerat's shot earlier in the tick blocks no ghost and causes no draw", () => {
     const state = arena({
       skill: "Z1",
-      player: PL,
-      snipeShots: [shot({ x: 101, y: 101 }, RIGHT)],
+      vermazer: PL,
+      mazeratShots: [shot({ x: 101, y: 101 }, RIGHT)],
       ghosts: [ghost({ x: 98, y: 98 }, DOWN_RIGHT, { straight: true })],
       rng: rngIn(TINY),
     });
@@ -1485,31 +1495,31 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     expect(drawsUsed(state.rng, after.rng)).toBe(0);
   });
 
-  it("a player killed by touching a snipe after the snipes step causes no burst draw", () => {
-    // The snipe keeps its way and steps onto the player; it may fire, which is its second
+  it("a Vermazer killed by touching a Mazerat after the Mazerats step causes no burst draw", () => {
+    // The Mazerat keeps its way and steps onto the Vermazer; it may fire, which is its second
     // draw. The ghost's sub-step 1.1 would draw next, and that draw would burst it.
     const state = arena({
       skill: "D1",
-      player: PL,
-      snipes: [snipe({ x: 96, y: 101 }, RIGHT)],
+      vermazer: PL,
+      mazerats: [mazerat({ x: 96, y: 101 }, RIGHT)],
       ghosts: [ghost({ x: 98, y: 98 }, LEFT)],
       rng: rngIn(KEEPS, ANY, TINY),
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes.map(where)).toEqual([{ x: 97, y: 101 }]);
+    expect(after.mazerats.map(where)).toEqual([{ x: 97, y: 101 }]);
     expect(after.lives).toBe(state.lives - 1);
     expect(after.ghosts).toHaveLength(1);
-    // Measured to where the player died: Y = 1, so right (1.2).
+    // Measured to where the Vermazer died: Y = 1, so right (1.2).
     expect(look(after.ghosts[0])).toEqual(
       expected({ x: 99, y: 98 }, RIGHT, false),
     );
   });
 
-  it("after a burst, the ghosts that step later in the tick find the player out of play", () => {
+  it("after a burst, the ghosts that step later in the tick find the Vermazer out of play", () => {
     const c = BURST.F;
     const state = arena({
       skill: "F1",
-      player: PL,
+      vermazer: PL,
       ghosts: [ghost({ x: 98, y: 98 }, LEFT), ghost({ x: 102, y: 98 }, LEFT)],
       rng: rngIn(below(c), TINY),
     });
@@ -1526,15 +1536,15 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     const c = BURST.F;
     const a = ghost({ x: 98, y: 98 }, LEFT);
     const b = ghost({ x: 102, y: 98 }, LEFT);
-    // The survivor is the one that stepped second. It finds the player out of play and, with
-    // Y = 1, takes its side step (1.2) toward where the player died, without drawing.
+    // The survivor is the one that stepped second. It finds the Vermazer out of play and, with
+    // Y = 1, takes its side step (1.2) toward where the Vermazer died, without drawing.
     for (const [ghosts, survivor] of [
       [[a, b], expected({ x: 101, y: 98 }, LEFT, false)],
       [[b, a], expected({ x: 99, y: 98 }, RIGHT, false)],
     ] as const) {
       const state = arena({
         skill: "F1",
-        player: PL,
+        vermazer: PL,
         ghosts,
         rng: rngIn(below(c), TINY),
       });
@@ -1545,14 +1555,14 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     }
   });
 
-  it("a player killed by a burst does not fire on that tick", () => {
+  it("a Vermazer killed by a burst does not fire on that tick", () => {
     const c = BURST.F;
     const fire = hold({ fireX: 1 });
     const bursts = step(
       arena({
         skill: "F1",
-        player: PL,
-        hives: [{ x: 250, y: 250 }],
+        vermazer: PL,
+        nests: [{ x: 250, y: 250 }],
         ghosts: [ghost({ x: 98, y: 98 }, LEFT)],
         rng: rngIn(below(c), ANY),
       }),
@@ -1563,8 +1573,8 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
     const holds = step(
       arena({
         skill: "F1",
-        player: PL,
-        hives: [{ x: 250, y: 250 }],
+        vermazer: PL,
+        nests: [{ x: 250, y: 250 }],
         ghosts: [ghost({ x: 98, y: 98 }, LEFT)],
         rng: rngIn(above(c), bucket(UP)),
       }),
@@ -1576,7 +1586,7 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
   it("a burst that removes the last enemy on the last life wins the game, with the bonus for no lives", () => {
     const state = arena({
       skill: "F1",
-      player: PL,
+      vermazer: PL,
       lives: 1,
       ghosts: [ghost({ x: 98, y: 98 }, LEFT)],
       rng: rngIn(below(BURST.F), ANY),
@@ -1592,7 +1602,7 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
   it("a burst that removes the last enemy with lives left wins with the lives left", () => {
     const state = arena({
       skill: "F1",
-      player: PL,
+      vermazer: PL,
       lives: 3,
       ghosts: [ghost({ x: 98, y: 98 }, LEFT)],
       rng: rngIn(below(BURST.F), ANY),
@@ -1604,31 +1614,31 @@ describe("2.4 Ghosts / 2.2 Player: a ghost blocked by the player on a diagonal m
   });
 });
 
-describe("2.4 Ghosts / 2.2 Player: touching a ghost does not kill, and ghosts never shoot", () => {
+describe("2.4 Ghosts / 2.2 Vermazer: touching a ghost does not kill, and ghosts never shoot", () => {
   const PL = { x: 100, y: 100 };
 
-  it("the player moves onto a ghost and lives", () => {
+  it("the Vermazer moves onto a ghost and lives", () => {
     let state = arena({
-      player: PL,
-      hives: [{ x: 250, y: 250 }],
+      vermazer: PL,
+      nests: [{ x: 250, y: 250 }],
       ghosts: [ghost({ x: 104, y: 101 }, LEFT, { fresh: true })],
     });
     state = run(state, 2, hold({ moveX: 1 }));
-    expect(state.player.x).toBe(PL.x + 1);
+    expect(state.vermazer.x).toBe(PL.x + 1);
     expect(
-      overlaps(field, playerBox(state.player), ghostBox(state.ghosts[0])),
+      overlaps(field, vermazerBox(state.vermazer), ghostBox(state.ghosts[0])),
     ).toBe(true);
     expect(state.respawn).toBe(0);
     expect(state.lives).toBe(arena({}).lives);
   });
 
-  it("a ghost inside the player's footprint, straight above its middle, stays there and never kills", () => {
-    // dx = dy = -1: the way to the player is up, never a diagonal, and every step overlaps it.
+  it("a ghost inside the Vermazer's footprint, straight above its middle, stays there and never kills", () => {
+    // dx = dy = -1: the way to the Vermazer is up, never a diagonal, and every step overlaps it.
     const at = { x: 101, y: 101 };
     let state = arena({
       skill: "F1",
-      player: PL,
-      hives: [{ x: 250, y: 250 }],
+      vermazer: PL,
+      nests: [{ x: 250, y: 250 }],
       ghosts: [ghost(at, LEFT)],
     });
     for (let tick = 1; tick <= 600; tick++) {
@@ -1643,19 +1653,19 @@ describe("2.4 Ghosts / 2.2 Player: touching a ghost does not kill, and ghosts ne
     for (const skill of ["D1", "F5", "Z9"]) {
       let state = arena({
         skill,
-        player: { x: G.x, y: G.y + 100 },
-        hives: [{ x: 10, y: 10 }],
+        vermazer: { x: G.x, y: G.y + 100 },
+        nests: [{ x: 10, y: 10 }],
         ghosts: [
           ghost(G, DOWN),
           ghost({ x: G.x + 2, y: G.y }, DOWN, { straight: true }),
-          // Each is at least 80 cells from the player; in 200 ticks a ghost steps 40 times.
+          // Each is at least 80 cells from the Vermazer; in 200 ticks a ghost steps 40 times.
           ghost({ x: G.x - 100, y: G.y + 100 }, RIGHT),
           ghost({ x: G.x + 80, y: G.y + 20 }, DOWN_LEFT),
         ],
       });
       for (let tick = 1; tick <= 200; tick++) {
         state = step(state, NO_INPUT);
-        expect(state.snipeShots, `${skill} tick ${tick}`).toEqual([]);
+        expect(state.mazeratShots, `${skill} tick ${tick}`).toEqual([]);
         expect(state.shots).toEqual([]);
       }
       expect(state.ghosts).toHaveLength(4);
@@ -1663,26 +1673,26 @@ describe("2.4 Ghosts / 2.2 Player: touching a ghost does not kill, and ghosts ne
   });
 });
 
-describe("2.4 Ghosts / 4.3: ghosts step after the player moves, in the order they appeared", () => {
-  it("a ghost aims at where the player is after this tick's move", () => {
-    // Before the move dy = 1 (Y = 0, 1.3: down-right); after the player steps down, dy = 2
+describe("2.4 Ghosts / 4.3: ghosts step after the Vermazer moves, in the order they appeared", () => {
+  it("a ghost aims at where the Vermazer is after this tick's move", () => {
+    // Before the move dy = 1 (Y = 0, 1.3: down-right); after the Vermazer steps down, dy = 2
     // (Y = 1, 1.2: right).
     const at = { x: 60, y: 99 };
     const state = arena({
-      player: { x: 100, y: 100 },
+      vermazer: { x: 100, y: 100 },
       ghosts: [ghost(at, LEFT)],
     });
     const after = step(state, hold({ moveY: 1 }));
-    expect(after.player.y).toBe(101);
+    expect(after.vermazer.y).toBe(101);
     expect(look(after.ghosts[0])).toEqual(
       expected(plus(at, RIGHT), RIGHT, false),
     );
   });
 
-  it("while the player is out of play, ghosts aim at where it died", () => {
+  it("while the Vermazer is out of play, ghosts aim at where it died", () => {
     const died = { x: 100, y: 100 };
     const state = arena({
-      player: died,
+      vermazer: died,
       respawn: 60,
       ghosts: [
         ghost({ x: 60, y: 70 }, UP),
@@ -1699,7 +1709,7 @@ describe("2.4 Ghosts / 4.3: ghosts step after the player moves, in the order the
   });
 
   it("two ghosts that step on one tick draw in the order they appeared", () => {
-    // Each is shut in a hole near the player, and draws one random direction; with all ways
+    // Each is shut in a hole near the Vermazer, and draws one random direction; with all ways
     // blocked it ends facing the one it drew, where it started trying (WP 16c).
     const h1 = { x: 100, y: 100 };
     const h2 = { x: 120, y: 100 };
@@ -1712,7 +1722,7 @@ describe("2.4 Ghosts / 4.3: ghosts step after the player moves, in the order the
     ]) {
       const state = arena({
         maze,
-        player: { x: 110, y: 108 },
+        vermazer: { x: 110, y: 108 },
         ghosts,
         rng: rngIn(bucket(UP), bucket(DOWN)),
       });
@@ -1727,21 +1737,24 @@ describe("2.4 Ghosts / 4.3: ghosts step after the player moves, in the order the
   });
 
   it("a new ghost steps after the older ghosts on the tick both step", () => {
-    // The old ghost is shut in a 2 x 2 hole near the player; the new one appears from a snipe
+    // The old ghost is shut in a 2 x 2 hole near the Vermazer; the new one appears from a Mazerat
     // shut in a 4 x 2 hole, which leaves the ghost only its spear half to go to. Each draws one
     // random direction when they first step together; only the old one's shows.
     const h1 = { x: 160, y: 120 };
     const h2 = { x: 200, y: 100 };
-    const maze = grid(320, 320, [...ring(h1), ...ring(h2, SNIPE_W, SNIPE_H)]);
-    const player = { x: 150, y: 130 };
+    const maze = grid(320, 320, [
+      ...ring(h1),
+      ...ring(h2, MAZERAT_W, MAZERAT_H),
+    ]);
+    const vermazer = { x: 150, y: 130 };
     // The old ghost steps on ticks 1, 6, 11; the new one appears on tick 3 and first steps on
     // tick 6.
-    let state = arena({ maze, player, ghosts: [ghost(h1, RIGHT)] });
+    let state = arena({ maze, vermazer, ghosts: [ghost(h1, RIGHT)] });
     state = run(state, 2);
     state = step(
       {
         ...state,
-        snipes: [snipe(h2, RIGHT)],
+        mazerats: [mazerat(h2, RIGHT)],
         shots: [shot({ x: h2.x + 2, y: h2.y }, DOWN)],
       },
       NO_INPUT,
@@ -1757,15 +1770,15 @@ describe("2.4 Ghosts / 4.3: ghosts step after the player moves, in the order the
 });
 
 describe("2.7 Levels and scoring: ghosts", () => {
-  const H2 = { x: 280, y: 280 }; // a hive out of every shot's way, so the level goes on
+  const H2 = { x: 280, y: 280 }; // a nest out of every shot's way, so the level goes on
   const at = { x: 150, y: 150 };
   // A shot that enters the ghost at `at` from the left on its first move.
   const fromLeft = shot({ x: at.x - 2, y: at.y }, RIGHT);
 
-  it("a ghost killed by the player's shot gives 10", () => {
+  it("a ghost killed by the Vermazer's shot gives 10", () => {
     const after = step(
       arena({
-        hives: [H2],
+        nests: [H2],
         ghosts: [ghost(at, UP, { fresh: true })],
         shots: [fromLeft],
       }),
@@ -1776,71 +1789,71 @@ describe("2.7 Levels and scoring: ghosts", () => {
     expect(after.score).toBe(GHOST_POINTS);
   });
 
-  it("a ghost killed by the player's shot and a snipe's shot on one tick gives 10 once", () => {
+  it("a ghost killed by the Vermazer's shot and a Mazerat's shot on one tick gives 10 once", () => {
     const after = step(
       arena({
-        hives: [H2],
+        nests: [H2],
         ghosts: [ghost(at, UP, { fresh: true })],
         shots: [fromLeft],
-        snipeShots: [shot({ x: at.x + 2, y: at.y }, LEFT)],
+        mazeratShots: [shot({ x: at.x + 2, y: at.y }, LEFT)],
       }),
       NO_INPUT,
     );
     expect(after.ghosts).toEqual([]);
     expect(after.shots).toEqual([]);
-    expect(after.snipeShots).toEqual([]);
+    expect(after.mazeratShots).toEqual([]);
     expect(after.score).toBe(GHOST_POINTS);
   });
 
-  it("a snipe's shot alone kills a ghost, with no points", () => {
+  it("a Mazerat's shot alone kills a ghost, with no points", () => {
     const after = step(
       arena({
-        hives: [H2],
+        nests: [H2],
         ghosts: [ghost(at, UP, { fresh: true })],
-        snipeShots: [shot({ x: at.x + 2, y: at.y }, LEFT)],
+        mazeratShots: [shot({ x: at.x + 2, y: at.y }, LEFT)],
       }),
       NO_INPUT,
     );
     expect(after.ghosts).toEqual([]);
-    expect(after.snipeShots).toEqual([]);
+    expect(after.mazeratShots).toEqual([]);
     expect(after.score).toBe(0);
   });
 
-  it("a ghost and a snipe killed on one tick give 10 each", () => {
+  it("a ghost and a Mazerat killed on one tick give 10 each", () => {
     const s = { x: 60, y: 60 };
     const after = step(
       arena({
-        hives: [H2],
-        snipes: [snipe(s, RIGHT)],
+        nests: [H2],
+        mazerats: [mazerat(s, RIGHT)],
         ghosts: [ghost(at, UP, { fresh: true })],
         shots: [fromLeft, shot(halves(s, RIGHT).face, DOWN)],
       }),
       NO_INPUT,
     );
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.ghosts).toEqual([]);
-    expect(after.score).toBe(SNIPE_POINTS + GHOST_POINTS);
+    expect(after.score).toBe(MAZERAT_POINTS + GHOST_POINTS);
   });
 
-  it("the snipe hit on its spear half by the player's shot gives its 10, and its ghost nothing yet", () => {
+  it("the Mazerat hit on its spear half by the Vermazer's shot gives its 10, and its ghost nothing yet", () => {
     const after = step(
       arena({
-        hives: [H2],
-        snipes: [snipe(at, RIGHT)],
+        nests: [H2],
+        mazerats: [mazerat(at, RIGHT)],
         shots: [shot(halves(at, RIGHT).spear, DOWN)],
       }),
       NO_INPUT,
     );
     expect(after.ghosts).toHaveLength(1);
-    expect(after.score).toBe(SNIPE_POINTS);
+    expect(after.score).toBe(MAZERAT_POINTS);
   });
 
-  it("the snipe hit on its spear half by a snipe's shot alone gives nothing", () => {
+  it("the Mazerat hit on its spear half by a Mazerat's shot alone gives nothing", () => {
     const after = step(
       arena({
-        hives: [H2],
-        snipes: [snipe(at, RIGHT)],
-        snipeShots: [shot(halves(at, RIGHT).spear, DOWN)],
+        nests: [H2],
+        mazerats: [mazerat(at, RIGHT)],
+        mazeratShots: [shot(halves(at, RIGHT).spear, DOWN)],
       }),
       NO_INPUT,
     );
@@ -1861,15 +1874,15 @@ describe("2.7 Levels and scoring: ghosts", () => {
     expect(state.ghosts).toHaveLength(1);
   });
 
-  it("the last snipe hit on its spear half leaves a ghost, so the level is not cleared", () => {
+  it("the last Mazerat hit on its spear half leaves a ghost, so the level is not cleared", () => {
     const after = realStep(
       arena({
-        snipes: [snipe(at, LEFT)],
+        mazerats: [mazerat(at, LEFT)],
         shots: [shot(halves(at, LEFT).spear, DOWN)],
       }),
       NO_INPUT,
     );
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.ghosts).toHaveLength(1);
     expect(after.cleared).toBe(false);
   });
@@ -1885,11 +1898,11 @@ describe("2.7 Levels and scoring: ghosts", () => {
     expect(after.score).toBe(GHOST_POINTS + levelBonus(3, 1));
   });
 
-  it("a snipe's shot that kills the last ghost clears the level, with only the bonus", () => {
+  it("a Mazerat's shot that kills the last ghost clears the level, with only the bonus", () => {
     const state = arena({
       lives: 3,
       ghosts: [ghost(at, UP, { fresh: true })],
-      snipeShots: [shot({ x: at.x + 2, y: at.y }, LEFT)],
+      mazeratShots: [shot({ x: at.x + 2, y: at.y }, LEFT)],
     });
     const after = realStep(state, NO_INPUT);
     expect(after.cleared).toBe(true);
@@ -1900,33 +1913,33 @@ describe("2.7 Levels and scoring: ghosts", () => {
 describe("2.5 Bullets: a shot hits only the first of the entities it covers", () => {
   const at = { x: 150, y: 150 };
 
-  it("a snipe before a ghost: the player's shot entering both kills only the snipe", () => {
-    // Going right, the snipe's left half is its face half: no ghost comes from it.
+  it("a Mazerat before a ghost: the Vermazer's shot entering both kills only the Mazerat", () => {
+    // Going right, the Mazerat's left half is its face half: no ghost comes from it.
     const after = step(
       arena({
-        hives: [{ x: 280, y: 280 }],
-        snipes: [snipe(at, RIGHT)],
+        nests: [{ x: 280, y: 280 }],
+        mazerats: [mazerat(at, RIGHT)],
         ghosts: [ghost(at, UP, { fresh: true })],
         shots: [shot({ x: at.x - 2, y: at.y }, RIGHT)],
       }),
       NO_INPUT,
     );
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.ghosts.map(look)).toEqual([expected(at, UP, false)]);
     expect(after.shots).toEqual([]);
-    expect(after.score).toBe(SNIPE_POINTS);
+    expect(after.score).toBe(MAZERAT_POINTS);
   });
 
-  it("a hive before a ghost: the shot gives the hive a hit and leaves the ghost", () => {
+  it("a nest before a ghost: the shot gives the nest a hit and leaves the ghost", () => {
     const after = step(
       arena({
-        hives: [{ x: at.x, y: at.y }],
+        nests: [{ x: at.x, y: at.y }],
         ghosts: [ghost(at, UP, { fresh: true })],
         shots: [shot({ x: at.x - 2, y: at.y }, RIGHT)],
       }),
       NO_INPUT,
     );
-    expect(after.hives.map((h) => h.hits)).toEqual([1]);
+    expect(after.nests.map((h) => h.hits)).toEqual([1]);
     expect(after.ghosts).toHaveLength(1);
     expect(after.score).toBe(0);
   });
@@ -1940,7 +1953,7 @@ describe("2.5 Bullets: a shot hits only the first of the entities it covers", ()
     ]) {
       const after = step(
         arena({
-          hives: [{ x: 280, y: 280 }],
+          nests: [{ x: 280, y: 280 }],
           ghosts,
           shots: [shot({ x: at.x - 2, y: at.y }, RIGHT)],
         }),
@@ -1953,19 +1966,19 @@ describe("2.5 Bullets: a shot hits only the first of the entities it covers", ()
     }
   });
 
-  it("the player comes last: a snipe's shot over a ghost and the player kills only the ghost", () => {
+  it("the Vermazer comes last: a Mazerat's shot over a ghost and the Vermazer kills only the ghost", () => {
     const PL = { x: 100, y: 100 };
     const after = step(
       arena({
-        player: PL,
-        hives: [{ x: 280, y: 280 }],
+        vermazer: PL,
+        nests: [{ x: 280, y: 280 }],
         ghosts: [ghost({ x: 98, y: 100 }, UP, { fresh: true })],
-        snipeShots: [shot({ x: 99, y: 100 }, RIGHT)],
+        mazeratShots: [shot({ x: 99, y: 100 }, RIGHT)],
       }),
       NO_INPUT,
     );
     expect(after.ghosts).toEqual([]);
-    expect(after.snipeShots).toEqual([]);
+    expect(after.mazeratShots).toEqual([]);
     expect(after.respawn).toBe(0);
     expect(after.lives).toBe(arena({}).lives);
   });
@@ -1974,11 +1987,11 @@ describe("2.5 Bullets: a shot hits only the first of the entities it covers", ()
     // Moving first, either shot would leave the ghost's cells.
     for (const s of [
       { shots: [shot({ x: at.x + 1, y: at.y }, RIGHT)] },
-      { snipeShots: [shot({ x: at.x - 1, y: at.y }, LEFT)] },
+      { mazeratShots: [shot({ x: at.x - 1, y: at.y }, LEFT)] },
     ]) {
       const after = step(
         arena({
-          hives: [{ x: 280, y: 280 }],
+          nests: [{ x: 280, y: 280 }],
           ghosts: [ghost(at, UP, { fresh: true })],
           ...s,
         }),
@@ -1986,7 +1999,7 @@ describe("2.5 Bullets: a shot hits only the first of the entities it covers", ()
       );
       expect(after.ghosts).toEqual([]);
       expect(after.shots).toEqual([]);
-      expect(after.snipeShots).toEqual([]);
+      expect(after.mazeratShots).toEqual([]);
     }
   });
 
@@ -1995,7 +2008,7 @@ describe("2.5 Bullets: a shot hits only the first of the entities it covers", ()
     // is on the ghost's right column after the ghost's step, and would leave it on its move.
     const g = { x: 150, y: 148 };
     let state = arena({
-      hives: [{ x: 280, y: 280 }],
+      nests: [{ x: 280, y: 280 }],
       ghosts: [ghost(g, DOWN, { straight: true })],
       shots: [shot({ x: 150, y: 150 }, RIGHT)],
     });
@@ -2009,12 +2022,12 @@ describe("2.5 Bullets: a shot hits only the first of the entities it covers", ()
   });
 });
 
-describe("2.2 Player / 2.4 Ghosts: ghosts make a respawn spot unsafe; the respawn comes last in the tick", () => {
+describe("2.2 Vermazer / 2.4 Ghosts: ghosts make a respawn spot unsafe; the respawn comes last in the tick", () => {
   // The maze is open, 16 x 20 blocks of 16 x 12 cells (2.10), the first block's walls being
-  // at column 8 and row 6 as in a generated maze. The player died at the start of block
+  // at column 8 and row 6 as in a generated maze. The Vermazer died at the start of block
   // (0, 0), so the farthest block is (8, 10), whose start position is (142, 130); it covers
   // columns 136 to 151 and rows 126 to 137, and with the 8 blocks around it, columns 120 to
-  // 167 and rows 114 to 149. A hive far from there keeps the level from being cleared.
+  // 167 and rows 114 to 149. A nest far from there keeps the level from being cleared.
   const open = createGrid(256, 240, () => "open");
   const died = { x: 14, y: 10 };
   const SPOT = { x: 142, y: 130 };
@@ -2024,10 +2037,10 @@ describe("2.2 Player / 2.4 Ghosts: ghosts make a respawn spot unsafe; the respaw
   function dying(ghosts: readonly Ghost[], respawn = 1): GameState {
     return arena({
       maze: open,
-      player: died,
+      vermazer: died,
       respawn,
       lives: 3,
-      hives: [{ x: 40, y: 30 }],
+      nests: [{ x: 40, y: 30 }],
       ghosts,
     });
   }
@@ -2050,7 +2063,7 @@ describe("2.2 Player / 2.4 Ghosts: ghosts make a respawn spot unsafe; the respaw
       NO_INPUT,
     );
     expect(after.respawn).toBe(0);
-    expect(where(after.player)).toEqual(SPOT);
+    expect(where(after.vermazer)).toEqual(SPOT);
   });
 
   it.each([
@@ -2060,9 +2073,9 @@ describe("2.2 Player / 2.4 Ghosts: ghosts make a respawn spot unsafe; the respaw
   ])("does not come back where a ghost is %s", (_, at) => {
     const after = step(dying([ghost(at, UP, { fresh: true })]), NO_INPUT);
     expect(after.respawn).toBe(0);
-    expect(where(after.player)).not.toEqual(SPOT);
+    expect(where(after.vermazer)).not.toEqual(SPOT);
     expect(
-      overlaps(open, around(after.player), ghostBox(after.ghosts[0])),
+      overlaps(open, around(after.vermazer), ghostBox(after.ghosts[0])),
     ).toBe(false);
   });
 
@@ -2074,7 +2087,7 @@ describe("2.2 Player / 2.4 Ghosts: ghosts make a respawn spot unsafe; the respaw
     );
     expect(where(into.ghosts[0])).toEqual({ x: 140, y: 149 });
     expect(into.respawn).toBe(0);
-    expect(where(into.player)).not.toEqual(SPOT);
+    expect(where(into.vermazer)).not.toEqual(SPOT);
     // Just inside them, stepping down out of them on the tick.
     const out = step(
       dying([ghost({ x: 140, y: 149 }, DOWN, { straight: true })]),
@@ -2082,36 +2095,36 @@ describe("2.2 Player / 2.4 Ghosts: ghosts make a respawn spot unsafe; the respaw
     );
     expect(where(out.ghosts[0])).toEqual({ x: 140, y: 150 });
     expect(out.respawn).toBe(0);
-    expect(where(out.player)).toEqual(SPOT);
+    expect(where(out.vermazer)).toEqual(SPOT);
     // Just below, not stepping on the tick.
     const still = step(
       dying([ghost({ x: 140, y: 150 }, UP, { straight: true, fresh: true })]),
       NO_INPUT,
     );
     expect(where(still.ghosts[0])).toEqual({ x: 140, y: 150 });
-    expect(where(still.player)).toEqual(SPOT);
+    expect(where(still.vermazer)).toEqual(SPOT);
   });
 
-  it("a player who comes back on a tick does not move on it, and may fire on it", () => {
+  it("a Vermazer who comes back on a tick does not move on it, and may fire on it", () => {
     const ghosts = [ghost({ x: 30, y: 60 }, UP, { fresh: true })];
     const moved = step(dying(ghosts), hold({ moveX: 1, moveY: 1 }));
     expect(moved.respawn).toBe(0);
-    expect(where(moved.player)).toEqual(SPOT);
+    expect(where(moved.vermazer)).toEqual(SPOT);
     const fired = step(dying(ghosts), hold({ fireX: 1 }));
     expect(fired.respawn).toBe(0);
     expect(fired.shots).toEqual([
-      shot({ x: SPOT.x + PLAYER, y: SPOT.y + 1 }, RIGHT),
+      shot({ x: SPOT.x + VERMAZER, y: SPOT.y + 1 }, RIGHT),
     ]);
   });
 
-  it("a player out of play does not block a ghost on the tick it comes back", () => {
-    // The ghost, far from the spot, steps onto where the player died.
+  it("a Vermazer out of play does not block a ghost on the tick it comes back", () => {
+    // The ghost, far from the spot, steps onto where the Vermazer died.
     const after = step(
       dying([ghost({ x: 13, y: 9 }, DOWN_RIGHT, { straight: true })]),
       NO_INPUT,
     );
     expect(after.respawn).toBe(0);
-    expect(where(after.player)).toEqual(SPOT);
+    expect(where(after.vermazer)).toEqual(SPOT);
     expect(look(after.ghosts[0])).toEqual(
       expected({ x: 14, y: 10 }, DOWN_RIGHT, true),
     );

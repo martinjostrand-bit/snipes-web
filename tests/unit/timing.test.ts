@@ -21,7 +21,7 @@ import { playOn as step } from "../play-on";
 //
 // - Logic runs at 60 ticks per second: `TICK_MS` is 1000 / 60, and `advance` runs one
 //   `step(state, input)` per whole tick (4.3).
-// - The player steps on the first tick a direction is held and the previous wait is over;
+// - The Vermazer steps on the first tick a direction is held and the previous wait is over;
 //   after a step it waits 2 more ticks, or 1 if Space was held at that step. So it steps every
 //   3 ticks (20 cells/s), or every 2 with Space (30 cells/s). The wait runs on whether or not a
 //   key is held, and staying put does not use up a step (2.2).
@@ -43,7 +43,7 @@ const STEP_TICKS = 3; // ticks from one step to the next (2.2)
 const FAST_STEP_TICKS = 2; // the same with Space held at the step (2.2)
 const FIRE_TICKS = 13; // ticks from one shot to the next, at least (2.5)
 const TICKS_PER_SECOND = 60; // 4.3
-const PLAYER = 4; // the player's footprint is PLAYER x PLAYER cells (2.10)
+const VERMAZER = 4; // the Vermazer's footprint is VERMAZER x VERMAZER cells (2.10)
 const SHOT = 2; // a shot's footprint is SHOT x SHOT cells (2.10)
 
 const DIRECTIONS: Direction[] = [
@@ -133,25 +133,25 @@ function openExcept(width: number, height: number, walls: Point[]): Grid {
   );
 }
 
-// An open field large enough that in the 200 ticks a test runs at most, neither the player
+// An open field large enough that in the 200 ticks a test runs at most, neither the Vermazer
 // nor a shot reaches an edge of it and comes round again.
 const field = createGrid(301, 301, () => "open");
 const centre = { x: 150, y: 150 };
 
-// The player alone in `maze`: no hives or snipes (WP 09) to stop the shots.
+// The Vermazer alone in `maze`: no nests or Mazerats (WP 09) to stop the shots.
 function place(maze: Grid, at: Point): GameState {
   const game = createGame(1);
   return {
     ...game,
     maze,
-    player: { ...game.player, x: at.x, y: at.y },
-    hives: [],
-    snipes: [],
+    vermazer: { ...game.vermazer, x: at.x, y: at.y },
+    nests: [],
+    mazerats: [],
   };
 }
 
 function at(state: GameState): Point {
-  return { x: state.player.x, y: state.player.y };
+  return { x: state.vermazer.x, y: state.vermazer.y };
 }
 
 // The state after each tick of the log; states[i] is the state after tick i + 1.
@@ -165,7 +165,7 @@ function run(start: GameState, log: readonly InputState[]): GameState[] {
   return states;
 }
 
-// The ticks on which the player left its position.
+// The ticks on which the Vermazer left its position.
 function moveTicks(start: GameState, log: readonly InputState[]): number[] {
   const ticks: number[] = [];
   let previous = at(start);
@@ -196,7 +196,7 @@ function fireTicks(start: GameState, log: readonly InputState[]): number[] {
   return ticks;
 }
 
-// The test's own model of 2.2, for a player with room to move every way: the ticks on which it
+// The test's own model of 2.2, for a Vermazer with room to move every way: the ticks on which it
 // steps.
 function modelSteps(log: readonly InputState[]): number[] {
   const ticks: number[] = [];
@@ -230,11 +230,21 @@ function modelShots(
   return ticks;
 }
 
-// Spec 2.10: where a player's shot appears, not wrapped.
-function spawnFor(player: Point, dx: number, dy: number): Point {
+// Spec 2.10: where a Vermazer's shot appears, not wrapped.
+function spawnFor(vermazer: Point, dx: number, dy: number): Point {
   return {
-    x: dx < 0 ? player.x - SHOT : dx > 0 ? player.x + PLAYER : player.x + 1,
-    y: dy < 0 ? player.y - SHOT : dy > 0 ? player.y + PLAYER : player.y + 1,
+    x:
+      dx < 0
+        ? vermazer.x - SHOT
+        : dx > 0
+          ? vermazer.x + VERMAZER
+          : vermazer.x + 1,
+    y:
+      dy < 0
+        ? vermazer.y - SHOT
+        : dy > 0
+          ? vermazer.y + VERMAZER
+          : vermazer.y + 1,
   };
 }
 
@@ -271,16 +281,16 @@ function flightPath(maze: Grid, start: Point, dx: number, dy: number): Point[] {
 describe("4.3 Game loop: 60 ticks per second", () => {
   const RIGHT = go(1, 0);
 
-  // `advance` steps the game with the game's own `step`, so the player is not alone here: a
-  // hive far from its way and from its shots' keeps the level from being cleared (2.7, WP 13).
-  // The hive never spawns: its wait for its next spawn never runs out.
+  // `advance` steps the game with the game's own `step`, so the Vermazer is not alone here: a
+  // nest far from its way and from its shots' keeps the level from being cleared (2.7, WP 13).
+  // The nest never spawns: its wait for its next spawn never runs out.
   function lone(): GameState {
     const game = place(field, centre);
     return {
       ...game,
-      hives: [
+      nests: [
         {
-          ...createGame(1).hives[0],
+          ...createGame(1).nests[0],
           x: 20,
           y: 20,
           hits: 0,
@@ -327,7 +337,7 @@ describe("4.3 Game loop: 60 ticks per second", () => {
     }
   });
 
-  it("in one second of play, the player moves 20 cells, or 30 with Space", () => {
+  it("in one second of play, the Vermazer moves 20 cells, or 30 with Space", () => {
     const start = lone();
     const normal = advance(start, RIGHT, 0, 1005).state;
     const fast = advance(start, go(1, 0, true), 0, 1005).state;
@@ -352,7 +362,7 @@ describe("4.3 Game loop: 60 ticks per second", () => {
   });
 });
 
-describe("2.2 Player: one step every 3 ticks, every 2 with Space", () => {
+describe("2.2 Vermazer: one step every 3 ticks, every 2 with Space", () => {
   it.each(DIRECTIONS)(
     "holding %s, it steps on ticks 1, 4, 7, …: 20 cells in 60 ticks",
     (_name, dx, dy) => {
@@ -429,7 +439,7 @@ describe("2.2 Player: one step every 3 ticks, every 2 with Space", () => {
     expect(moveTicks(place(field, centre), log)).toEqual(steps);
   });
 
-  it("tapping a key cannot move the player faster than holding it", () => {
+  it("tapping a key cannot move the Vermazer faster than holding it", () => {
     const patterns = ["n.", "n..", "nn.", "n.n..", "f.", "f..", "ff."];
     for (const pattern of patterns) {
       const log = script(pattern.repeat(60).slice(0, 120), KEYS);
@@ -459,10 +469,10 @@ describe("2.2 Player: one step every 3 ticks, every 2 with Space", () => {
     (_name, dx, dy) => {
       // Corridors exactly as high, or as wide, as the footprint: every diagonal slides.
       const across = createGrid(301, 6, ({ y }) =>
-        y >= 1 && y <= PLAYER ? "open" : "wall",
+        y >= 1 && y <= VERMAZER ? "open" : "wall",
       );
       const downwards = createGrid(6, 301, ({ x }) =>
-        x >= 1 && x <= PLAYER ? "open" : "wall",
+        x >= 1 && x <= VERMAZER ? "open" : "wall",
       );
       for (const fast of [false, true]) {
         const gap = fast ? FAST_STEP_TICKS : STEP_TICKS;
@@ -483,10 +493,10 @@ describe("2.2 Player: one step every 3 ticks, every 2 with Space", () => {
   );
 });
 
-describe("2.2 Player: staying put does not use up a step", () => {
+describe("2.2 Vermazer: staying put does not use up a step", () => {
   // A dead end: a corridor as high as the footprint, open from x = 75 rightwards.
   const deadEnd = createGrid(301, 6, ({ x, y }) =>
-    y >= 1 && y <= PLAYER && x >= 75 ? "open" : "wall",
+    y >= 1 && y <= VERMAZER && x >= 75 ? "open" : "wall",
   );
   const end = { x: 75, y: 1 };
   const BLOCKED: Direction[] = [
@@ -498,7 +508,7 @@ describe("2.2 Player: staying put does not use up a step", () => {
   ];
 
   it.each(BLOCKED)(
-    "after holding %s against the wall, the player steps on the very tick it turns",
+    "after holding %s against the wall, the Vermazer steps on the very tick it turns",
     (_name, dx, dy) => {
       for (const fast of [false, true]) {
         for (let held = 1; held <= 8; held++) {
@@ -688,7 +698,7 @@ describe("2.5 Bullets: 3 steps of one cell every 5 ticks (36 cells/s)", () => {
   );
 
   it.each(DIRECTIONS)(
-    "fired %s, it covers 36 cells in 60 ticks, more than the player with Space",
+    "fired %s, it covers 36 cells in 60 ticks, more than the Vermazer with Space",
     (_name, dx, dy) => {
       const start = place(field, centre);
       const states = run(start, [fire(dx, dy), ...repeat(NO_INPUT, 60)]);
@@ -723,7 +733,7 @@ describe("2.5 Bullets: holding a fire key fires every 13 ticks", () => {
   );
 
   it.each(DIRECTIONS)(
-    "holding %s, each new shot appears just outside the player and flies %s",
+    "holding %s, each new shot appears just outside the Vermazer and flies %s",
     (_name, dx, dy) => {
       const states = run(place(field, centre), repeat(fire(dx, dy), 30));
       for (const tick of [1, 14, 27]) {
@@ -793,7 +803,7 @@ describe("2.5 Bullets: holding a fire key fires every 13 ticks", () => {
       const log = [fire(1, 0), ...repeat(fire(dx, dy), 29)];
       const states = run(place(field, centre), log);
       expect(fireTicks(place(field, centre), log)).toEqual([1, 14, 27]);
-      // The shot on tick 14 starts just outside the player and flies the new way.
+      // The shot on tick 14 starts just outside the Vermazer and flies the new way.
       const spawn = spawnFor(centre, dx, dy);
       expect(
         states[13].shots.filter((s) => s.x === spawn.x && s.y === spawn.y),
@@ -813,7 +823,7 @@ describe("2.5 Bullets: holding a fire key fires every 13 ticks", () => {
 });
 
 describe("2.5 Bullets: a shot with no room to start is not fired and uses no time", () => {
-  // A single wall cell where a shot fired up from the player at the centre would start; a shot
+  // A single wall cell where a shot fired up from the Vermazer at the centre would start; a shot
   // fired right has room, and never comes near that cell.
   const up = spawnFor(centre, 0, -1);
   const maze = openExcept(field.width, field.height, [up]);
@@ -851,7 +861,7 @@ describe("2.5 Bullets: a shot with no room to start is not fired and uses no tim
   });
 });
 
-describe("2.2 Player / 2.5 Bullets: no shot is fired while Space is held", () => {
+describe("2.2 Vermazer / 2.5 Bullets: no shot is fired while Space is held", () => {
   it.each(DIRECTIONS)(
     "holding %s with Space fires nothing, standing or moving any way",
     (_name, fx, fy) => {
@@ -867,7 +877,7 @@ describe("2.2 Player / 2.5 Bullets: no shot is fired while Space is held", () =>
     },
   );
 
-  it("still moves the player fast while a fire key is held with Space", () => {
+  it("still moves the Vermazer fast while a fire key is held with Space", () => {
     const log = repeat(input(1, 0, 0, -1, true), 60);
     expect(moveTicks(place(field, centre), log)).toEqual(
       every(1, FAST_STEP_TICKS, 60),

@@ -14,15 +14,15 @@ import {
 //
 // Every tick, every shot in flight is accounted for. Spec 2.5 (v0.25, WP 16c): a shot steps on
 // ticks 1, 3, 5, 6, 8, 10, 11, ... after the tick it appears, bounces included, and on the
-// other ticks it is where it was. On a tick its step is due, a player's shot (`state.shots`)
+// other ticks it is where it was. On a tick its step is due, a Vermazer's shot (`state.shots`)
 // either moved one cell along its direction (`dx`, `dy`) from where it was, its next step
 // being open (2.10); or bounced as 2.5 says (v0.24, WP 16b): it is diagonal, and its first
 // straight step (horizontal heading up, vertical heading down) was blocked, so it is where it
 // was with that step's direction reversed, or its second was, so it is at the first step's
-// position with the other direction reversed. Otherwise it is new, just outside the player's
-// footprint in its direction (2.10). No shot bounces more than 8 times. A snipe's shot
-// (`state.snipeShots`) either stepped on along its direction or stayed put, as the cycle
-// says, or is new, just outside a snipe's footprint in the snipe's direction or one-eighth of
+// position with the other direction reversed. Otherwise it is new, just outside the Vermazer's
+// footprint in its direction (2.10). No shot bounces more than 8 times. A Mazerat's shot
+// (`state.mazeratShots`) either stepped on along its direction or stayed put, as the cycle
+// says, or is new, just outside a Mazerat's footprint in the Mazerat's direction or one-eighth of
 // a turn from it (2.4, 6.2, v0.25): it never bounces. No cell covered by a shot is a wall
 // (6.2). At letters without bouncing, no shot bounces. The same seed and input log give the
 // same game.
@@ -30,10 +30,10 @@ import {
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
 
-const PLAYER = 4;
+const VERMAZER = 4;
 const SHOT = 2;
-const SNIPE_W = 4;
-const SNIPE_H = 2;
+const MAZERAT_W = 4;
+const MAZERAT_H = 2;
 const MOST = 8; // 2.5: N is at most 8
 const MINUTE = 60 * 60;
 const SLOW = 120_000;
@@ -197,12 +197,12 @@ function inputLog(seed: number, ticks: number): InputState[] {
 interface Watch {
   readonly problems: string[];
   readonly kinds: Map<string, number>;
-  /** The bounces of each player's shot in flight, in the order of `state.shots`. */
+  /** The bounces of each Vermazer's shot in flight, in the order of `state.shots`. */
   counts: number[];
   /** The ticks since each shot in flight appeared, in the order of `state.shots` and of
-   * `state.snipeShots`. */
+   * `state.mazeratShots`. */
   ages: number[];
-  snipeAges: number[];
+  mazeratAges: number[];
   /** Shots that stayed put on a tick their step was not due. */
   stayed: number;
   most: number;
@@ -231,7 +231,7 @@ function check(
   for (const a of after.shots) {
     const d = dirOf(a);
     if (!inside(maze, a) || !fits(maze, a)) {
-      report(`a player's shot at ${a.x},${a.y} covers a wall`);
+      report(`a Vermazer's shot at ${a.x},${a.y} covers a wall`);
     }
     let count: number | undefined;
     let age = 0;
@@ -267,12 +267,14 @@ function check(
     }
     if (count === undefined) {
       age = 0;
-      if (at(wrapped(maze, spawnNext(after.player, PLAYER, PLAYER, d)), a)) {
+      if (
+        at(wrapped(maze, spawnNext(after.vermazer, VERMAZER, VERMAZER, d)), a)
+      ) {
         count = 0;
         if (diagonal(d)) watch.diagonalShots++;
       } else {
         report(
-          `a player's shot at ${a.x},${a.y} going ${d.join(",")} came from nowhere`,
+          `a Vermazer's shot at ${a.x},${a.y} going ${d.join(",")} came from nowhere`,
         );
         count = 0;
       }
@@ -285,35 +287,36 @@ function check(
   watch.counts = counts;
   watch.ages = ages;
 
-  const snipeAges: number[] = [];
-  const usedSnipe = new Set<number>();
-  for (const a of after.snipeShots) {
+  const mazeratAges: number[] = [];
+  const usedMazerat = new Set<number>();
+  for (const a of after.mazeratShots) {
     const d = dirOf(a);
     if (!inside(maze, a) || !fits(maze, a)) {
-      report(`a snipe's shot at ${a.x},${a.y} covers a wall`);
+      report(`a Mazerat's shot at ${a.x},${a.y} covers a wall`);
     }
-    const flown = before.snipeShots.findIndex((b, i) => {
-      if (usedSnipe.has(i) || !same(dirOf(b), d)) return false;
-      if (!stepsOn(watch.snipeAges[i] + 1)) return at(b, a);
+    const flown = before.mazeratShots.findIndex((b, i) => {
+      if (usedMazerat.has(i) || !same(dirOf(b), d)) return false;
+      if (!stepsOn(watch.mazeratAges[i] + 1)) return at(b, a);
       return !blockedAt(maze, b, d).blocked && at(wrapped(maze, plus(b, d)), a);
     });
-    const fired = after.snipes.some((s) =>
+    const fired = after.mazerats.some((s) =>
       [0, 1, -1].some((k) => {
         const F = rotate(dirOf(s), k);
         return (
-          same(F, d) && at(wrapped(maze, spawnNext(s, SNIPE_W, SNIPE_H, F)), a)
+          same(F, d) &&
+          at(wrapped(maze, spawnNext(s, MAZERAT_W, MAZERAT_H, F)), a)
         );
       }),
     );
     if (flown < 0 && !fired) {
       report(
-        `a snipe's shot at ${a.x},${a.y} going ${d.join(",")} came from nowhere`,
+        `a Mazerat's shot at ${a.x},${a.y} going ${d.join(",")} came from nowhere`,
       );
     }
-    if (flown >= 0) usedSnipe.add(flown);
-    snipeAges.push(flown < 0 ? 0 : watch.snipeAges[flown] + 1);
+    if (flown >= 0) usedMazerat.add(flown);
+    mazeratAges.push(flown < 0 ? 0 : watch.mazeratAges[flown] + 1);
   }
-  watch.snipeAges = snipeAges;
+  watch.mazeratAges = mazeratAges;
 }
 
 function play(seed: number, skill: string, ticks: number): Watch {
@@ -323,7 +326,7 @@ function play(seed: number, skill: string, ticks: number): Watch {
     kinds: new Map(),
     counts: [],
     ages: [],
-    snipeAges: [],
+    mazeratAges: [],
     stayed: 0,
     most: 0,
     diagonalShots: 0,
@@ -367,7 +370,7 @@ describe("6.2 Invariants: shots in whole games at letters with bouncing (2.5, 2.
   );
 
   it(
-    "the player's diagonal shots bounce in these games, each kind of bounce, more than once",
+    "the Vermazer's diagonal shots bounce in these games, each kind of bounce, more than once",
     () => {
       // Guard: the checks above saw bounces, so they checked something.
       const kinds = new Map<string, number>();

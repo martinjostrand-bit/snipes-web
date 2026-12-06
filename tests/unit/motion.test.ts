@@ -18,55 +18,55 @@ import * as view from "../../src/render/view";
 // `drawnPositions(state, alpha)` in src/render/view.ts gives where everything in `state` is
 // drawn, `alpha` (0 <= alpha < 1) of a tick after `step` made `state`: the fraction of the
 // tick that has passed, as `carriedMs / TICK_MS` after `advance` (4.3). It returns
-// `{ player, snipes, shots, snipeShots }`: the drawn top-left cell of the player's footprint
-// and one point per entry of `state.snipes`, `state.shots` and `state.snipeShots`, in their
+// `{ vermazer, mazerats, shots, mazeratShots }`: the drawn top-left cell of the Vermazer's footprint
+// and one point per entry of `state.mazerats`, `state.shots` and `state.mazeratShots`, in their
 // order, in maze cells that may be fractional. Points are compared modulo the maze's size,
 // so a drawn point may or may not be wrapped into the grid. It does not change `state`.
 //
 // What the tests expect, from spec 3:
-// - The player and each snipe slide at an even speed from the cell of their last step to
+// - The Vermazer and each Mazerat slide at an even speed from the cell of their last step to
 //   their current cell, arriving when their next step is due. A step on tick T from A to B is
 //   drawn at A + (B - A) * min(1, (k - T + alpha) / D) on tick k >= T, where D is the ticks
-//   from that step until the next is due: 3 for the player, 2 with Space held at that step
-//   (2.2); for a snipe 13 after a diagonal step kept on the keep chance (sub-step 1) and 10
+//   from that step until the next is due: 3 for the Vermazer, 2 with Space held at that step
+//   (2.2); for a Mazerat 13 after a diagonal step kept on the keep chance (sub-step 1) and 10
 //   after any other step (2.4, v0.25). So it is drawn at A just as it steps, reaches B just as
 //   its next step is due, and stays at B while it does not step again.
 // - Shots slide the same way (spec 3 and 2.5, v0.25; WP 16c): a shot steps on ticks 1, 3, 5,
 //   6, 8, 10, 11, ... after the tick it appears, so D is 2, 2 or 1 ticks. A shot fired on a
 //   tick has only one position yet, and is drawn there until its first step.
 // - A move across a maze edge slides the short way: B - A is one cell, never most of the maze.
-// - Nothing slides into the game: at the start, a new snipe and a respawned player are drawn
+// - Nothing slides into the game: at the start, a new Mazerat and a respawned Vermazer are drawn
 //   in place until they step.
-// - The view follows the player's drawn position (`viewOrigin`, tests/unit/view.test.ts), so
-//   it scrolls smoothly. Only a respawn and a new snipe appear without sliding, so a player
+// - The view follows the Vermazer's drawn position (`viewOrigin`, tests/unit/view.test.ts), so
+//   it scrolls smoothly. Only a respawn and a new Mazerat appear without sliding, so a Vermazer
 //   that dies during a slide (2.2: it is then out of play and not drawn) is still drawn
 //   sliding on to its cell, and the view with it; the view does not jump until it comes back.
 //
-// The tests only build games from `createGame` by changing the maze, the hives and the PRNG,
-// and leave the player, snipes and shots to the game, so that whatever the state keeps about
-// the last step is the game's own. The tests of a death mid-slide also add a snipe or a
-// snipe's shot to kill the player, and check only where the player is drawn.
+// The tests only build games from `createGame` by changing the maze, the nests and the PRNG,
+// and leave the Vermazer, Mazerats and shots to the game, so that whatever the state keeps about
+// the last step is the game's own. The tests of a death mid-slide also add a Mazerat or a
+// Mazerat's shot to kill the Vermazer, and check only where the Vermazer is drawn.
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
 
 interface Drawn {
-  readonly player: Point;
-  readonly snipes: readonly Point[];
+  readonly vermazer: Point;
+  readonly mazerats: readonly Point[];
   readonly shots: readonly Point[];
-  readonly snipeShots: readonly Point[];
+  readonly mazeratShots: readonly Point[];
 }
 
 function drawn(state: GameState, alpha: number): Drawn {
   return view.drawnPositions(state, alpha);
 }
 
-const STEP_TICKS = 3; // ticks from a step of the player to its next (2.2)
+const STEP_TICKS = 3; // ticks from a step of the Vermazer to its next (2.2)
 const FAST_STEP_TICKS = 2; // the same with Space held at the step (2.2)
-const STRAIGHT_TICKS = 10; // ticks from a snipe's straight step to its next (2.4)
-const DIAGONAL_TICKS = 13; // ticks from a snipe's diagonal step kept on course to its next (2.4)
-const KEEP = 3 / 4; // a snipe's keep chance (2.4)
-const SIGHT = 80 / 2 - 4 / 2; // view columns left of the player's footprint (3)
+const STRAIGHT_TICKS = 10; // ticks from a Mazerat's straight step to its next (2.4)
+const DIAGONAL_TICKS = 13; // ticks from a Mazerat's diagonal step kept on course to its next (2.4)
+const KEEP = 3 / 4; // a Mazerat's keep chance (2.4)
+const SIGHT = 80 / 2 - 4 / 2; // view columns left of the Vermazer's footprint (3)
 const SIGHT_ROWS = 44 / 2 - 4 / 2; // view rows above it (3)
 const PATIENCE = 60 * 60; // a minute of ticks, the longest a test waits for something
 // Fractions of a tick, exact in binary so that the expected points are exact.
@@ -133,14 +133,14 @@ function field(width: number, height: number): Grid {
   return createGrid(width, height, () => "open");
 }
 
-// A new game whose maze is `maze`, with no hives: the player is at its start (2.10), 14,10.
+// A new game whose maze is `maze`, with no nests: the Vermazer is at its start (2.10), 14,10.
 function game(maze: Grid, seed = 1): GameState {
-  return { ...createGame(seed), maze, hives: [] };
+  return { ...createGame(seed), maze, nests: [] };
 }
 
-// A hive like a new game's at `p`, with no hits taken.
-function hiveAt(p: Point): GameState["hives"][number] {
-  return { ...createGame(1).hives[0], x: p.x, y: p.y, hits: 0 };
+// A nest like a new game's at `p`, with no hits taken.
+function nestAt(p: Point): GameState["nests"][number] {
+  return { ...createGame(1).nests[0], x: p.x, y: p.y, hits: 0 };
 }
 
 // Runs one input per tick from `start`; states[k] is the state after tick k, states[0] the
@@ -195,9 +195,9 @@ function slideAt(maze: Grid, slide: Slide, tick: number, alpha: number) {
   return between(maze, slide.from, slide.to, progress);
 }
 
-// Where the model draws the player on every tick of a run (undefined while out of play), as
+// Where the model draws the Vermazer on every tick of a run (undefined while out of play), as
 // a function of the tick and the fraction of it.
-function playerModel(
+function vermazerModel(
   states: readonly GameState[],
   inputs: readonly InputState[],
 ): ((alpha: number) => Point | undefined)[] {
@@ -209,11 +209,11 @@ function playerModel(
       if (before.respawn > 0 && state.respawn === 0) slide = undefined;
       else if (
         state.respawn === 0 &&
-        distance(maze, before.player, state.player) > 0
+        distance(maze, before.vermazer, state.vermazer) > 0
       ) {
         slide = {
-          from: where(before.player),
-          to: where(state.player),
+          from: where(before.vermazer),
+          to: where(state.vermazer),
           tick: k,
           ticks: inputs[k - 1].fast ? FAST_STEP_TICKS : STEP_TICKS,
         };
@@ -221,12 +221,12 @@ function playerModel(
     }
     const current = slide;
     if (state.respawn > 0) return () => undefined;
-    if (current === undefined) return () => where(state.player);
+    if (current === undefined) return () => where(state.vermazer);
     return (alpha) => slideAt(maze, current, k, alpha);
   });
 }
 
-// Spec 2.4 (v0.25): whether the step snipe `index` took on tick k was a diagonal step kept on
+// Spec 2.4 (v0.25): whether the step Mazerat `index` took on tick k was a diagonal step kept on
 // the keep chance (sub-step 1), for a game in which it is the only one to draw: the tick's
 // first draw kept it on course, and it went its old way.
 function keptDiagonal(
@@ -235,8 +235,8 @@ function keptDiagonal(
   k: number,
 ): boolean {
   const [before, after] = [
-    states[k - 1].snipes[index],
-    states[k].snipes[index],
+    states[k - 1].mazerats[index],
+    states[k].mazerats[index],
   ];
   const [value] = nextFloat(states[k - 1].rng);
   return (
@@ -248,13 +248,13 @@ function keptDiagonal(
   );
 }
 
-// Where the model draws snipe `index` (by its place in `state.snipes`) on every tick from
+// Where the model draws Mazerat `index` (by its place in `state.mazerats`) on every tick from
 // the one it appears on; undefined before. With `rule`, each slide lasts as 2.4 says: 13
-// ticks after a diagonal step kept on course, 10 after any other, which needs the snipe to be
-// the only one that draws. Without it, each slide lasts until the snipe's next step in
+// ticks after a diagonal step kept on course, 10 after any other, which needs the Mazerat to be
+// the only one that draws. Without it, each slide lasts until the Mazerat's next step in
 // `states` (spec 3: it arrives when its next step is due), and a slide with no next step in
 // `states` is not checked.
-function snipeModel(
+function mazeratModel(
   states: readonly GameState[],
   index: number,
   rule = true,
@@ -262,21 +262,21 @@ function snipeModel(
   const { maze } = states[0];
   const moves: number[] = [];
   for (let k = 1; k < states.length; k++) {
-    const [a, b] = [states[k - 1].snipes[index], states[k].snipes[index]];
+    const [a, b] = [states[k - 1].mazerats[index], states[k].mazerats[index]];
     if (a !== undefined && b !== undefined && distance(maze, a, b) > 0) {
       moves.push(k);
     }
   }
   let slide: Slide | undefined;
   return states.map((state, k) => {
-    const snipe = state.snipes[index];
-    if (snipe === undefined) return () => undefined;
-    const before = k > 0 ? states[k - 1].snipes[index] : undefined;
-    if (before !== undefined && distance(maze, before, snipe) > 0) {
+    const mazerat = state.mazerats[index];
+    if (mazerat === undefined) return () => undefined;
+    const before = k > 0 ? states[k - 1].mazerats[index] : undefined;
+    if (before !== undefined && distance(maze, before, mazerat) > 0) {
       const next = moves.find((t) => t > k);
       slide = {
         from: where(before),
-        to: where(snipe),
+        to: where(mazerat),
         tick: k,
         ticks: rule
           ? keptDiagonal(states, index, k)
@@ -288,7 +288,7 @@ function snipeModel(
       };
     }
     const current = slide;
-    if (current === undefined) return () => where(snipe);
+    if (current === undefined) return () => where(mazerat);
     if (current.ticks < 0) return () => undefined;
     return (alpha) => slideAt(maze, current, k, alpha);
   });
@@ -305,7 +305,7 @@ function stepsOn(t: number): boolean {
 // to where it is, arriving when its next step is due.
 function shotModel(
   states: readonly GameState[],
-  list: "shots" | "snipeShots",
+  list: "shots" | "mazeratShots",
 ): ((alpha: number) => Point | undefined)[] {
   const { maze } = states[0];
   let appeared = -1;
@@ -354,73 +354,73 @@ function differences(
   return problems.slice(0, 8);
 }
 
-function playerDifferences(
+function vermazerDifferences(
   states: readonly GameState[],
   inputs: readonly InputState[],
 ): string[] {
   return differences(
     states,
-    playerModel(states, inputs),
-    (d) => d.player,
-    "player",
+    vermazerModel(states, inputs),
+    (d) => d.vermazer,
+    "vermazer",
   );
 }
 
-// The ticks on which the player stepped.
+// The ticks on which the Vermazer stepped.
 function stepTicks(states: readonly GameState[]): number[] {
   const { maze } = states[0];
   const ticks: number[] = [];
   for (let k = 1; k < states.length; k++) {
     const [a, b] = [states[k - 1], states[k]];
     if (a.respawn === 0 && b.respawn === 0) {
-      if (distance(maze, a.player, b.player) > 0) ticks.push(k);
+      if (distance(maze, a.vermazer, b.vermazer) > 0) ticks.push(k);
     }
   }
   return ticks;
 }
 
-// --- Snipes from a hive --------------------------------------------------------------------
+// --- Mazerats from a nest --------------------------------------------------------------------
 
-interface Snipes {
-  /** The states from the tick the first snipe appeared until just before a second one did. */
+interface Mazerats {
+  /** The states from the tick the first Mazerat appeared until just before a second one did. */
   readonly states: GameState[];
 }
 
-// A game in `maze` with one hive at `hive` and the game's PRNG from `seed`, from the tick its
-// first snipe appears until just before another appears, at most `ticks` ticks.
-function firstSnipe(
+// A game in `maze` with one nest at `nest` and the game's PRNG from `seed`, from the tick its
+// first Mazerat appears until just before another appears, at most `ticks` ticks.
+function firstMazerat(
   maze: Grid,
-  hive: Point,
+  nest: Point,
   seed: number,
   ticks: number,
-): Snipes | undefined {
+): Mazerats | undefined {
   let state: GameState = {
     ...game(maze),
-    hives: [{ ...hiveAt(hive), wait: 0 }],
+    nests: [{ ...nestAt(nest), wait: 0 }],
     rng: createRng(seed),
   };
-  for (let t = 0; t < PATIENCE && state.snipes.length === 0; t++) {
+  for (let t = 0; t < PATIENCE && state.mazerats.length === 0; t++) {
     state = step(state, NO_INPUT);
   }
-  if (state.snipes.length !== 1) return undefined;
+  if (state.mazerats.length !== 1) return undefined;
   const states = [state];
   for (let t = 0; t < ticks; t++) {
     const next = step(states[states.length - 1], NO_INPUT);
-    if (next.snipes.length !== 1) break;
+    if (next.mazerats.length !== 1) break;
     states.push(next);
   }
   return { states };
 }
 
-// The snipe's steps in `states`: [tick, diagonal, kept] for each tick it moved, where `kept`
+// The Mazerat's steps in `states`: [tick, diagonal, kept] for each tick it moved, where `kept`
 // says it was a diagonal step kept on the keep chance (2.4, v0.25).
-function snipeSteps(
+function mazeratSteps(
   states: readonly GameState[],
 ): [number, boolean, boolean][] {
   const { maze } = states[0];
   const result: [number, boolean, boolean][] = [];
   for (let k = 1; k < states.length; k++) {
-    const [a, b] = [states[k - 1].snipes[0], states[k].snipes[0]];
+    const [a, b] = [states[k - 1].mazerats[0], states[k].mazerats[0]];
     if (distance(maze, a, b) > 0) {
       result.push([
         k,
@@ -432,48 +432,53 @@ function snipeSteps(
   return result;
 }
 
-// Whether the snipe crossed a maze edge in `states`.
+// Whether the Mazerat crossed a maze edge in `states`.
 function crossesEdge(states: readonly GameState[]): boolean {
   for (let k = 1; k < states.length; k++) {
-    const [a, b] = [states[k - 1].snipes[0], states[k].snipes[0]];
+    const [a, b] = [states[k - 1].mazerats[0], states[k].mazerats[0]];
     if (Math.abs(a.x - b.x) > 1 || Math.abs(a.y - b.y) > 1) return true;
   }
   return false;
 }
 
-// The first PRNG seed for which `pick` accepts the first snipe's run.
-function findSnipes(
+// The first PRNG seed for which `pick` accepts the first Mazerat's run.
+function findMazerats(
   maze: Grid,
-  hive: Point,
+  nest: Point,
   ticks: number,
-  pick: (s: Snipes) => boolean,
-): Snipes {
+  pick: (s: Mazerats) => boolean,
+): Mazerats {
   for (let seed = 0; seed < 2000; seed++) {
-    const found = firstSnipe(maze, hive, seed, ticks);
+    const found = firstMazerat(maze, nest, seed, ticks);
     if (found !== undefined && pick(found)) return found;
   }
-  throw new Error("No PRNG seed gives the snipe this case needs");
+  throw new Error("No PRNG seed gives the Mazerat this case needs");
 }
 
 // ===========================================================================================
 
 describe("3 Presentation: Motion — drawnPositions gives a place for everything drawn", () => {
-  it("gives one point for each snipe, player's shot and snipe's shot, in a busy game", () => {
+  it("gives one point for each Mazerat, Vermazer's shot and Mazerat's shot, in a busy game", () => {
     let state = createGame(7, "A9");
     const inputs = randomInputs(7, 1500);
     let busy = 0;
     for (const input of inputs) {
       state = step(state, input);
       const d = drawn(state, 0.5);
-      expect(d.snipes).toHaveLength(state.snipes.length);
+      expect(d.mazerats).toHaveLength(state.mazerats.length);
       expect(d.shots).toHaveLength(state.shots.length);
-      expect(d.snipeShots).toHaveLength(state.snipeShots.length);
-      for (const p of [d.player, ...d.snipes, ...d.shots, ...d.snipeShots]) {
+      expect(d.mazeratShots).toHaveLength(state.mazeratShots.length);
+      for (const p of [
+        d.vermazer,
+        ...d.mazerats,
+        ...d.shots,
+        ...d.mazeratShots,
+      ]) {
         expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
       }
-      if (state.snipes.length > 0 && state.shots.length > 0) busy++;
+      if (state.mazerats.length > 0 && state.shots.length > 0) busy++;
     }
-    // The test's own check that the game had snipes and shots to draw.
+    // The test's own check that the game had Mazerats and shots to draw.
     expect(busy).toBeGreaterThan(0);
   });
 
@@ -493,7 +498,7 @@ describe("3 Presentation: Motion — drawnPositions gives a place for everything
   });
 });
 
-describe("3 Presentation: Motion — the player slides between cells at an even speed", () => {
+describe("3 Presentation: Motion — the Vermazer slides between cells at an even speed", () => {
   const open = field(40, 30);
 
   it.each([1, 2, 42, 2026])(
@@ -503,9 +508,9 @@ describe("3 Presentation: Motion — the player slides between cells at an even 
       const states = run(start, times(5, NO_INPUT));
       for (const state of states) {
         for (const alpha of ALPHAS) {
-          const p = drawn(state, alpha).player;
+          const p = drawn(state, alpha).vermazer;
           expect(
-            distance(state.maze, p, start.player),
+            distance(state.maze, p, start.vermazer),
             `at ${alpha}`,
           ).toBeLessThan(EXACT);
         }
@@ -514,9 +519,9 @@ describe("3 Presentation: Motion — the player slides between cells at an even 
   );
 
   it("slides one step to the right over the 3 ticks until its next step is due", () => {
-    // Right is held on tick 1 only: the player steps from 14,10 to 15,10 on tick 1.
+    // Right is held on tick 1 only: the Vermazer steps from 14,10 to 15,10 on tick 1.
     const states = run(game(open), [hold(1, 0), ...times(6, NO_INPUT)]);
-    expect(where(states[1].player)).toEqual({ x: 15, y: 10 });
+    expect(where(states[1].vermazer)).toEqual({ x: 15, y: 10 });
     const cases: [tick: number, alpha: number, x: number][] = [
       [1, 0, 14],
       [1, 0.5, 14 + 1 / 6],
@@ -529,16 +534,16 @@ describe("3 Presentation: Motion — the player slides between cells at an even 
       [6, 0.96875, 15],
     ];
     for (const [tick, alpha, x] of cases) {
-      const p = drawn(states[tick], alpha).player;
+      const p = drawn(states[tick], alpha).vermazer;
       expect(p.x, `tick ${tick} at ${alpha}`).toBeCloseTo(x, 9);
       expect(p.y, `tick ${tick} at ${alpha}`).toBeCloseTo(10, 9);
     }
   });
 
   it("slides one step with Space held over the 2 ticks until its next step is due", () => {
-    // Down with Space on tick 1: the player steps from 14,10 to 14,11.
+    // Down with Space on tick 1: the Vermazer steps from 14,10 to 14,11.
     const states = run(game(open), [hold(0, 1, true), ...times(4, NO_INPUT)]);
-    expect(where(states[1].player)).toEqual({ x: 14, y: 11 });
+    expect(where(states[1].vermazer)).toEqual({ x: 14, y: 11 });
     const cases: [tick: number, alpha: number, y: number][] = [
       [1, 0, 10],
       [1, 0.5, 10.25],
@@ -548,7 +553,7 @@ describe("3 Presentation: Motion — the player slides between cells at an even 
       [4, 0.5, 11],
     ];
     for (const [tick, alpha, y] of cases) {
-      const p = drawn(states[tick], alpha).player;
+      const p = drawn(states[tick], alpha).vermazer;
       expect(p.x, `tick ${tick} at ${alpha}`).toBeCloseTo(14, 9);
       expect(p.y, `tick ${tick} at ${alpha}`).toBeCloseTo(y, 9);
     }
@@ -561,7 +566,7 @@ describe("3 Presentation: Motion — the player slides between cells at an even 
         const inputs = times(40, hold(dx, dy, fast));
         const states = run(game(open), inputs);
         expect(stepTicks(states).length).toBeGreaterThan(10);
-        expect(playerDifferences(states, inputs), `fast ${fast}`).toEqual([]);
+        expect(vermazerDifferences(states, inputs), `fast ${fast}`).toEqual([]);
       }
     },
   );
@@ -576,17 +581,17 @@ describe("3 Presentation: Motion — the player slides between cells at an even 
       for (const k of ticks) {
         // Just as it steps it is drawn on the cell it steps from, the one the last step
         // took it to.
-        const at = drawn(states[k], 0).player;
-        if (distance(open, at, states[k - 1].player) > EXACT) {
+        const at = drawn(states[k], 0).vermazer;
+        if (distance(open, at, states[k - 1].vermazer) > EXACT) {
           problems.push(
-            `tick ${k}: drawn at ${show(at)}, not ${show(states[k - 1].player)}`,
+            `tick ${k}: drawn at ${show(at)}, not ${show(states[k - 1].vermazer)}`,
           );
         }
         // Just before, it is nearly there.
-        const nearly = drawn(states[k - 1], 0.96875).player;
+        const nearly = drawn(states[k - 1], 0.96875).vermazer;
         if (
           k > ticks[0] &&
-          distance(open, nearly, states[k - 1].player) > 1 / 3
+          distance(open, nearly, states[k - 1].vermazer) > 1 / 3
         ) {
           problems.push(
             `tick ${k - 1}: drawn at ${show(nearly)}, far from its cell`,
@@ -609,12 +614,12 @@ describe("3 Presentation: Motion — the player slides between cells at an even 
       ...times(6, NO_INPUT),
     ];
     const states = run(game(open), inputs);
-    expect(playerDifferences(states, inputs)).toEqual([]);
+    expect(vermazerDifferences(states, inputs)).toEqual([]);
     // After the last step has had its time, it is drawn on its cell.
     const last = states[states.length - 1];
     for (const alpha of ALPHAS) {
       expect(
-        distance(open, drawn(last, alpha).player, last.player),
+        distance(open, drawn(last, alpha).vermazer, last.vermazer),
       ).toBeLessThan(EXACT);
     }
   });
@@ -622,17 +627,17 @@ describe("3 Presentation: Motion — the player slides between cells at an even 
   it.each(EIGHT.filter(([, [dx, dy]]) => dx === 0 || dy === 0))(
     "does not slide while a held direction (%s) is blocked by a wall in a generated maze",
     (_name, [dx, dy]) => {
-      // Going straight, the player meets a wall within 19 blocks: a whole row or column of
+      // Going straight, the Vermazer meets a wall within 19 blocks: a whole row or column of
       // blocks open all the way round would be a cycle, and the maze has none (2.1).
       const inputs = times(800, hold(dx, dy));
       const states = run(createGame(5), inputs);
-      expect(playerDifferences(states, inputs)).toEqual([]);
+      expect(vermazerDifferences(states, inputs)).toEqual([]);
       const last = states[states.length - 1];
       // The test's own check that it has been blocked for a while.
       expect(stepTicks(states.slice(-20))).toEqual([]);
       for (const alpha of ALPHAS) {
         expect(
-          distance(last.maze, drawn(last, alpha).player, last.player),
+          distance(last.maze, drawn(last, alpha).vermazer, last.vermazer),
         ).toBeLessThan(EXACT);
       }
     },
@@ -644,31 +649,31 @@ describe("3 Presentation: Motion — the player slides between cells at an even 
       const inputs = randomInputs(100 + seed, 900);
       const states = run(createGame(seed), inputs);
       expect(stepTicks(states).length).toBeGreaterThan(20);
-      expect(playerDifferences(states, inputs)).toEqual([]);
+      expect(vermazerDifferences(states, inputs)).toEqual([]);
     },
   );
 });
 
-describe("3 Presentation: Motion — across a maze edge the player slides the short way", () => {
+describe("3 Presentation: Motion — across a maze edge the Vermazer slides the short way", () => {
   const open = field(40, 30);
 
   it.each(EIGHT)("holding %s across the edges", (_name, [dx, dy]) => {
     const inputs = times(100, hold(dx, dy));
     const states = run(game(open), inputs);
-    // The test's own check that the player crossed an edge.
+    // The test's own check that the Vermazer crossed an edge.
     const crossed = states.some(
       (s, k) =>
         k > 0 &&
-        (Math.abs(s.player.x - states[k - 1].player.x) > 1 ||
-          Math.abs(s.player.y - states[k - 1].player.y) > 1),
+        (Math.abs(s.vermazer.x - states[k - 1].vermazer.x) > 1 ||
+          Math.abs(s.vermazer.y - states[k - 1].vermazer.y) > 1),
     );
     expect(crossed).toBe(true);
-    expect(playerDifferences(states, inputs)).toEqual([]);
+    expect(vermazerDifferences(states, inputs)).toEqual([]);
     // Drawn never more than one cell from its cell.
     for (const state of states) {
       for (const alpha of ALPHAS) {
         expect(
-          distance(open, drawn(state, alpha).player, state.player),
+          distance(open, drawn(state, alpha).vermazer, state.vermazer),
         ).toBeLessThanOrEqual(1);
       }
     }
@@ -678,9 +683,9 @@ describe("3 Presentation: Motion — across a maze edge the player slides the sh
     // Left from 14,10: column 0 is reached on tick 40 (the 14th step), the last column on
     // tick 43; halfway through that step is tick 44 plus half a tick.
     const states = run(game(open), times(45, hold(-1, 0)));
-    expect(states[43].player.x).toBe(39);
-    expect(states[40].player.x).toBe(0);
-    const p = drawn(states[44], 0.5).player;
+    expect(states[43].vermazer.x).toBe(39);
+    expect(states[40].vermazer.x).toBe(0);
+    const p = drawn(states[44], 0.5).vermazer;
     expect(mod(p.x, 40)).toBeCloseTo(39.5, 9);
     expect(mod(p.y, 30)).toBeCloseTo(10, 9);
   });
@@ -688,28 +693,28 @@ describe("3 Presentation: Motion — across a maze edge the player slides the sh
   it("is drawn half a cell past the bottom edge halfway through a step from the last row to row 0", () => {
     // Down from 14,10: row 29 is reached on tick 55 (the 19th step), row 0 on tick 58.
     const states = run(game(open), times(60, hold(0, 1)));
-    expect(states[55].player.y).toBe(29);
-    expect(states[58].player.y).toBe(0);
-    const p = drawn(states[59], 0.5).player;
+    expect(states[55].vermazer.y).toBe(29);
+    expect(states[58].vermazer.y).toBe(0);
+    const p = drawn(states[59], 0.5).vermazer;
     expect(mod(p.x, 40)).toBeCloseTo(14, 9);
     expect(mod(p.y, 30)).toBeCloseTo(29.5, 9);
   });
 });
 
-describe("3 Presentation: Motion — a respawned player appears in place without sliding", () => {
+describe("3 Presentation: Motion — a respawned Vermazer appears in place without sliding", () => {
   interface Back {
     readonly died: GameState;
     readonly back: GameState;
   }
 
-  // A generated maze with a hive just below the player's start, whose snipes kill the player
+  // A generated maze with a nest just below the Vermazer's start, whose Mazerats kill the Vermazer
   // soon; the state on the tick of the death and on the tick it is back in play.
   function deathAndReturn(): Back {
     for (let seed = 1; seed <= 50; seed++) {
       const start = createGame(seed);
       // 14..17 x 14..17 is open in every generated maze: the start's block has open rows 7
       // to 17 and open columns 9 to 23 (2.10).
-      let state: GameState = { ...start, hives: [hiveAt({ x: 14, y: 14 })] };
+      let state: GameState = { ...start, nests: [nestAt({ x: 14, y: 14 })] };
       let died: GameState | undefined;
       for (let t = 0; t < PATIENCE && died === undefined; t++) {
         state = step(state, NO_INPUT);
@@ -721,16 +726,18 @@ describe("3 Presentation: Motion — a respawned player appears in place without
       }
       if (state.respawn === 0) return { died, back: state };
     }
-    throw new Error("No seed in which the player dies and comes back");
+    throw new Error("No seed in which the Vermazer dies and comes back");
   }
 
   it("is drawn where it comes back, at every fraction of the tick it comes back on", () => {
     const { died, back } = deathAndReturn();
     // The test's own check: it comes back somewhere else than where it died.
-    expect(distance(back.maze, back.player, died.player)).toBeGreaterThan(4);
+    expect(distance(back.maze, back.vermazer, died.vermazer)).toBeGreaterThan(
+      4,
+    );
     for (const alpha of ALPHAS) {
-      const p = drawn(back, alpha).player;
-      expect(distance(back.maze, p, back.player), `at ${alpha}`).toBeLessThan(
+      const p = drawn(back, alpha).vermazer;
+      expect(distance(back.maze, p, back.vermazer), `at ${alpha}`).toBeLessThan(
         EXACT,
       );
     }
@@ -744,34 +751,34 @@ describe("3 Presentation: Motion — a respawned player appears in place without
     for (const state of states.slice(0, 5)) {
       for (const alpha of ALPHAS) {
         expect(
-          distance(back.maze, drawn(state, alpha).player, back.player),
+          distance(back.maze, drawn(state, alpha).vermazer, back.vermazer),
         ).toBeLessThan(EXACT);
       }
     }
     // The first step is on tick 5: drawn just then on the cell it came back to.
-    expect(distance(back.maze, states[5].player, back.player)).toBe(1);
+    expect(distance(back.maze, states[5].vermazer, back.vermazer)).toBe(1);
     expect(
-      distance(back.maze, drawn(states[5], 0).player, back.player),
+      distance(back.maze, drawn(states[5], 0).vermazer, back.vermazer),
     ).toBeLessThan(EXACT);
-    expect(playerDifferences(states, inputs)).toEqual([]);
+    expect(vermazerDifferences(states, inputs)).toEqual([]);
   });
 });
 
-describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding to its cell", () => {
+describe("3 Presentation: Motion — a Vermazer that dies mid-slide keeps sliding to its cell", () => {
   // An open field of 8 x 8 blocks (2.10), so that there are safe blocks to come back to.
   const open = field(128, 96);
   const RIGHT: InputState = hold(1, 0);
 
-  // A snipe that has just appeared, from a hive in the field, copied to `p`. Only where the
-  // player is drawn is checked, so what else the snipe holds does not matter.
-  function snipeAt(p: Point): GameState["snipes"][number] {
-    const found = firstSnipe(open, { x: 80, y: 60 }, 1, 0);
-    if (found === undefined) throw new Error("No snipe appeared");
-    return { ...found.states[0].snipes[0], x: p.x, y: p.y };
+  // A Mazerat that has just appeared, from a nest in the field, copied to `p`. Only where the
+  // Vermazer is drawn is checked, so what else the Mazerat holds does not matter.
+  function mazeratAt(p: Point): GameState["mazerats"][number] {
+    const found = firstMazerat(open, { x: 80, y: 60 }, 1, 0);
+    if (found === undefined) throw new Error("No Mazerat appeared");
+    return { ...found.states[0].mazerats[0], x: p.x, y: p.y };
   }
 
   interface Death {
-    /** States from the start; the player steps from 14,10 to 15,10 on tick 1. */
+    /** States from the start; the Vermazer steps from 14,10 to 15,10 on tick 1. */
     readonly states: GameState[];
     /** The tick it dies on. */
     readonly died: number;
@@ -779,42 +786,42 @@ describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding 
     readonly ticks: number;
   }
 
-  // The player steps right on tick 1 and dies on that tick, touching a snipe after its move
-  // (2.4): the snipe's footprint starts at column 18, next to the player's 14..17 before the
+  // The Vermazer steps right on tick 1 and dies on that tick, touching a Mazerat after its move
+  // (2.4): the Mazerat's footprint starts at column 18, next to the Vermazer's 14..17 before the
   // step and on its 15..18 after it.
   function diesOnItsStep(fast: boolean): Death {
-    const start = { ...game(open), snipes: [snipeAt({ x: 18, y: 10 })] };
+    const start = { ...game(open), mazerats: [mazeratAt({ x: 18, y: 10 })] };
     const states = run(start, [hold(1, 0, fast)]);
     return { states, died: 1, ticks: fast ? FAST_STEP_TICKS : STEP_TICKS };
   }
 
-  // The player steps right on tick 1, and a snipe's shot flying left hits it on tick 3: the
+  // The Vermazer steps right on tick 1, and a Mazerat's shot flying left hits it on tick 3: the
   // shot moves first in a tick (2.4), from columns 20..21 to 19..20 on tick 1, before the
-  // player's step, and into its footprint at 18..19 with its next step, on tick 3 (2.5,
+  // Vermazer's step, and into its footprint at 18..19 with its next step, on tick 3 (2.5,
   // v0.25: a shot steps on ticks 1, 3, 5, 6, ... after it appears; one put into a state by
   // hand counts as one that appeared on the tick before).
   function diesAfterItsStep(): Death {
-    const shot: GameState["snipeShots"][number] = {
+    const shot: GameState["mazeratShots"][number] = {
       x: 20,
       y: 11,
       dx: -1,
       dy: 0,
     };
-    const start = { ...game(open), snipeShots: [shot] };
+    const start = { ...game(open), mazeratShots: [shot] };
     const states = run(start, [RIGHT, NO_INPUT, NO_INPUT]);
     return { states, died: 3, ticks: STEP_TICKS };
   }
 
   const deaths: [name: string, death: () => Death][] = [
-    ["on the tick it steps, touching a snipe", () => diesOnItsStep(false)],
+    ["on the tick it steps, touching a Mazerat", () => diesOnItsStep(false)],
     [
-      "on the tick it steps with Space held, touching a snipe",
+      "on the tick it steps with Space held, touching a Mazerat",
       () => diesOnItsStep(true),
     ],
-    ["two ticks after its step, hit by a snipe's shot", diesAfterItsStep],
+    ["two ticks after its step, hit by a Mazerat's shot", diesAfterItsStep],
   ];
 
-  // Steps on with no key held from the death until the player is back in play.
+  // Steps on with no key held from the death until the Vermazer is back in play.
   function untilBack(death: Death): GameState[] {
     const states = [...death.states];
     for (let t = 0; t < PATIENCE; t++) {
@@ -830,7 +837,7 @@ describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding 
     (_name, death) => {
       const { states, died, ticks } = death();
       // The test's own check of the setup: it stepped on tick 1 and died on tick `died`.
-      expect(where(states[1].player)).toEqual({ x: 15, y: 10 });
+      expect(where(states[1].vermazer)).toEqual({ x: 15, y: 10 });
       expect(states[died - 1].respawn).toBe(0);
       expect(states[died].respawn).toBeGreaterThan(0);
       expect(states[died].lives).toBe(states[0].lives - 1);
@@ -840,7 +847,7 @@ describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding 
         for (const alpha of ALPHAS) {
           const progress = Math.min(1, (k - 1 + alpha) / ticks);
           const expected = { x: 14 + progress, y: 10 };
-          const p = drawn(all[k], alpha).player;
+          const p = drawn(all[k], alpha).vermazer;
           if (distance(open, p, expected) > EXACT) {
             problems.push(
               `tick ${k} at ${alpha}: drawn at ${show(p)}, expected ${show(expected)}`,
@@ -858,7 +865,7 @@ describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding 
       const { ticks } = death();
       const all = untilBack(death());
       const at = (k: number, alpha: number) =>
-        view.viewOrigin(open, drawn(all[k], alpha).player);
+        view.viewOrigin(open, drawn(all[k], alpha).vermazer);
       // From the step to its arrival, the view moves a little each quarter tick, never a
       // whole cell at once.
       let last = at(1, 0);
@@ -885,12 +892,14 @@ describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding 
       const back = all[all.length - 1];
       // The test's own check: it is back in play, somewhere else than where it died.
       expect(back.respawn).toBe(0);
-      expect(distance(open, back.player, { x: 15, y: 10 })).toBeGreaterThan(4);
+      expect(distance(open, back.vermazer, { x: 15, y: 10 })).toBeGreaterThan(
+        4,
+      );
       const later = run(back, times(3, NO_INPUT));
       for (const state of later) {
         for (const alpha of ALPHAS) {
-          const p = drawn(state, alpha).player;
-          expect(distance(open, p, back.player), `at ${alpha}`).toBeLessThan(
+          const p = drawn(state, alpha).vermazer;
+          expect(distance(open, p, back.vermazer), `at ${alpha}`).toBeLessThan(
             EXACT,
           );
         }
@@ -899,29 +908,31 @@ describe("3 Presentation: Motion — a player that dies mid-slide keeps sliding 
   );
 });
 
-describe("3 Presentation: Motion — snipes slide between cells", () => {
+describe("3 Presentation: Motion — Mazerats slide between cells", () => {
   const room = field(64, 48);
-  const hive = { x: 40, y: 30 };
+  const nest = { x: 40, y: 30 };
 
-  it("a new snipe is drawn in place, at every fraction of the tick, until its first step", () => {
-    const found = firstSnipe(room, hive, 1, 3);
+  it("a new Mazerat is drawn in place, at every fraction of the tick, until its first step", () => {
+    const found = firstMazerat(room, nest, 1, 3);
     expect(found).toBeDefined();
     const [appeared, next] = found?.states ?? [];
-    const snipe = appeared.snipes[0];
+    const mazerat = appeared.mazerats[0];
     for (const alpha of ALPHAS) {
-      const p = drawn(appeared, alpha).snipes[0];
-      expect(distance(room, p, snipe), `at ${alpha}`).toBeLessThan(EXACT);
+      const p = drawn(appeared, alpha).mazerats[0];
+      expect(distance(room, p, mazerat), `at ${alpha}`).toBeLessThan(EXACT);
     }
     // It takes its first step on the next tick (2.4), and is drawn then on the cell it
     // appeared on.
-    expect(distance(room, next.snipes[0], snipe)).toBe(1);
-    expect(distance(room, drawn(next, 0).snipes[0], snipe)).toBeLessThan(EXACT);
+    expect(distance(room, next.mazerats[0], mazerat)).toBe(1);
+    expect(distance(room, drawn(next, 0).mazerats[0], mazerat)).toBeLessThan(
+      EXACT,
+    );
   });
 
   // Spec 2.4 (v0.25, WP 16c): 13 ticks only after a diagonal step kept on the keep chance.
   it("slides evenly over the 13 ticks after a diagonal step kept on course and the 10 after any other", () => {
-    const found = findSnipes(room, hive, 200, ({ states }) => {
-      const steps = snipeSteps(states);
+    const found = findMazerats(room, nest, 200, ({ states }) => {
+      const steps = mazeratSteps(states);
       return (
         steps.some(([, d, kept]) => d && kept) &&
         steps.some(([, d, kept]) => d && !kept) &&
@@ -930,7 +941,12 @@ describe("3 Presentation: Motion — snipes slide between cells", () => {
     });
     const { states } = found;
     expect(
-      differences(states, snipeModel(states, 0), (d) => d.snipes[0], "snipe"),
+      differences(
+        states,
+        mazeratModel(states, 0),
+        (d) => d.mazerats[0],
+        "mazerat",
+      ),
     ).toEqual([]);
   });
 
@@ -941,18 +957,23 @@ describe("3 Presentation: Motion — snipes slide between cells", () => {
   ] as const)(
     "after a %s step, is drawn halfway between its cells halfway to its next step",
     (_name, diagonal, kept, ticks) => {
-      const later = (s: Snipes) =>
-        snipeSteps(s.states).find(
+      const later = (s: Mazerats) =>
+        mazeratSteps(s.states).find(
           ([t, d, k]) =>
             d === diagonal && k === kept && t + ticks < s.states.length,
         );
-      const found = findSnipes(room, hive, 110, (s) => later(s) !== undefined);
+      const found = findMazerats(
+        room,
+        nest,
+        110,
+        (s) => later(s) !== undefined,
+      );
       const { states } = found;
       const [tick] = later(found) ?? [0];
-      const from = states[tick - 1].snipes[0];
-      const to = states[tick].snipes[0];
+      const from = states[tick - 1].mazerats[0];
+      const to = states[tick].mazerats[0];
       const at = (k: number, alpha: number) =>
-        drawn(states[k], alpha).snipes[0];
+        drawn(states[k], alpha).mazerats[0];
       const half = Math.floor(ticks / 2);
       const rest = ticks / 2 - half;
       expect(distance(room, at(tick, 0), from)).toBeLessThan(EXACT);
@@ -969,44 +990,49 @@ describe("3 Presentation: Motion — snipes slide between cells", () => {
 
   it("across a maze edge slides the short way", () => {
     const small = field(32, 24);
-    const { states } = findSnipes(small, { x: 22, y: 14 }, 110, (s) =>
+    const { states } = findMazerats(small, { x: 22, y: 14 }, 110, (s) =>
       crossesEdge(s.states),
     );
     expect(
-      differences(states, snipeModel(states, 0), (d) => d.snipes[0], "snipe"),
+      differences(
+        states,
+        mazeratModel(states, 0),
+        (d) => d.mazerats[0],
+        "mazerat",
+      ),
     ).toEqual([]);
     for (const state of states) {
       for (const alpha of ALPHAS) {
-        const p = drawn(state, alpha).snipes[0];
-        expect(distance(small, p, state.snipes[0])).toBeLessThanOrEqual(1);
+        const p = drawn(state, alpha).mazerats[0];
+        expect(distance(small, p, state.mazerats[0])).toBeLessThanOrEqual(1);
       }
     }
   });
 
   it.each([1, 2, 3])(
-    "each snipe in a busy generated game matches the slide model (seed %d)",
+    "each Mazerat in a busy generated game matches the slide model (seed %d)",
     (seed) => {
       const all = run(createGame(seed, "A9"), times(1500, NO_INPUT));
       const { maze } = all[0];
-      // Until the first snipe dies, the list only grows at its end, and each snipe keeps its
+      // Until the first Mazerat dies, the list only grows at its end, and each Mazerat keeps its
       // place in it, moving at most one cell a tick.
       const dies = all.findIndex(
         (s, k) =>
           k > 0 &&
-          all[k - 1].snipes.some(
+          all[k - 1].mazerats.some(
             (before, i) =>
-              s.snipes[i] === undefined ||
-              distance(maze, before, s.snipes[i]) > 1,
+              s.mazerats[i] === undefined ||
+              distance(maze, before, s.mazerats[i]) > 1,
           ),
       );
       const states = dies < 0 ? all : all.slice(0, dies);
       const last = states[states.length - 1];
-      // The test's own check that there are snipes to check.
-      expect(last.snipes.length).toBeGreaterThan(1);
-      // Several snipes draw in a tick, so each slide is checked to last until that snipe's
+      // The test's own check that there are Mazerats to check.
+      expect(last.mazerats.length).toBeGreaterThan(1);
+      // Several Mazerats draw in a tick, so each slide is checked to last until that Mazerat's
       // next step.
-      const models = last.snipes.map((_, index) =>
-        snipeModel(states, index, false),
+      const models = last.mazerats.map((_, index) =>
+        mazeratModel(states, index, false),
       );
       const problems: string[] = [];
       states.forEach((state, k) => {
@@ -1015,13 +1041,13 @@ describe("3 Presentation: Motion — snipes slide between cells", () => {
           models.forEach((model, index) => {
             const expected = model[k](alpha);
             if (expected === undefined) return;
-            const actual = d.snipes[index];
+            const actual = d.mazerats[index];
             if (
               actual === undefined ||
               distance(maze, actual, expected) > EXACT
             ) {
               problems.push(
-                `snipe ${index} on tick ${k} at ${alpha}: drawn at ${actual === undefined ? "nothing" : show(actual)}, expected ${show(expected)}`,
+                `Mazerat ${index} on tick ${k} at ${alpha}: drawn at ${actual === undefined ? "nothing" : show(actual)}, expected ${show(expected)}`,
               );
             }
           });
@@ -1107,25 +1133,25 @@ describe("3 Presentation: Motion — shots slide between steps, arriving when th
     },
   );
 
-  it("a snipe's shot is drawn where it appears, then slides evenly until each next step is due", () => {
-    // A hive in the player's rows, so that a snipe it spawns may soon fire along them.
+  it("a Mazerat's shot is drawn where it appears, then slides evenly until each next step is due", () => {
+    // A nest in the Vermazer's rows, so that a Mazerat it spawns may soon fire along them.
     const room = field(64, 48);
     let found: GameState[] | undefined;
     for (let seed = 0; seed < 20000 && found === undefined; seed++) {
-      const snipes = firstSnipe(room, { x: 40, y: 10 }, seed, 40);
-      if (snipes === undefined) continue;
-      const { states } = snipes;
-      const first = states.findIndex((s) => s.snipeShots.length === 1);
-      if (first < 1 || states[first - 1].snipeShots.length !== 0) continue;
+      const mazerats = firstMazerat(room, { x: 40, y: 10 }, seed, 40);
+      if (mazerats === undefined) continue;
+      const { states } = mazerats;
+      const first = states.findIndex((s) => s.mazeratShots.length === 1);
+      if (first < 1 || states[first - 1].mazeratShots.length !== 0) continue;
       // While it is the only one, it is the same shot, at most one cell further on each tick.
       let last = first;
       while (
         last + 1 < states.length &&
-        states[last + 1].snipeShots.length === 1 &&
+        states[last + 1].mazeratShots.length === 1 &&
         distance(
           room,
-          states[last + 1].snipeShots[0],
-          states[last].snipeShots[0],
+          states[last + 1].mazeratShots[0],
+          states[last].mazeratShots[0],
         ) <= 1
       ) {
         last++;
@@ -1136,33 +1162,33 @@ describe("3 Presentation: Motion — shots slide between steps, arriving when th
     const states = found ?? [];
     const appeared = states[1];
     for (const alpha of ALPHAS) {
-      const p = drawn(appeared, alpha).snipeShots[0];
+      const p = drawn(appeared, alpha).mazeratShots[0];
       expect(
-        distance(room, p, appeared.snipeShots[0]),
+        distance(room, p, appeared.mazeratShots[0]),
         `at ${alpha}`,
       ).toBeLessThan(EXACT);
     }
     expect(
       differences(
         states,
-        shotModel(states, "snipeShots"),
-        (d) => d.snipeShots[0],
-        "snipe's shot",
+        shotModel(states, "mazeratShots"),
+        (d) => d.mazeratShots[0],
+        "Mazerat's shot",
       ),
     ).toEqual([]);
   });
 });
 
-describe("3 Presentation: Motion — the view follows the player's drawn position", () => {
+describe("3 Presentation: Motion — the view follows the Vermazer's drawn position", () => {
   const open = field(256, 240);
 
-  it("keeps the drawn footprint centred while the player slides, also across the edges", () => {
+  it("keeps the drawn footprint centred while the Vermazer slides, also across the edges", () => {
     // Up-left from 14,10 crosses both edges within 100 ticks.
     const states = run(game(open), times(100, hold(-1, -1)));
     const problems: string[] = [];
     for (const state of states) {
       for (const alpha of ALPHAS) {
-        const p = drawn(state, alpha).player;
+        const p = drawn(state, alpha).vermazer;
         const origin = view.viewOrigin(open, p);
         const col = apart(p.x, origin.x, open.width);
         const row = apart(p.y, origin.y, open.height);
@@ -1180,7 +1206,7 @@ describe("3 Presentation: Motion — the view follows the player's drawn positio
   it("scrolls the view by part of a cell between two steps", () => {
     const states = run(game(open), times(3, hold(1, 0)));
     const at = (k: number, alpha: number) =>
-      view.viewOrigin(open, drawn(states[k], alpha).player);
+      view.viewOrigin(open, drawn(states[k], alpha).vermazer);
     // Stepped on tick 1: a third of a cell later the view has scrolled a third of a cell.
     expect(apart(at(2, 0).x, at(1, 0).x, open.width)).toBeCloseTo(1 / 3, 9);
     expect(apart(at(1, 0.5).x, at(1, 0).x, open.width)).toBeCloseTo(1 / 6, 9);

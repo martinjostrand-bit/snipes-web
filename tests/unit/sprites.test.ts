@@ -9,24 +9,24 @@ import {
 // Namespace import, so that a missing export fails these tests one by one.
 import * as sprites from "../../src/render/sprites";
 
-// Spec 3 (Player, Snipe, Hive, ghost and shots; v0.25) and 9.1 WP 11c: the player, snipe and
+// Spec 3 (Vermazer, Mazerat, Nest, ghost and shots; v0.25) and 9.1 WP 11c: the Vermazer, Mazerat and
 // ghost sprites, checked with a recording 2D context (tests/recorder.ts) that lists every
 // filled shape in canvas pixels, in the order it is filled.
 //
 // The sprites are drawn by plain functions in src/render/sprites.ts, each over its footprint
 // whose top-left corner is the context's current origin, at 16 pixels per cell (3):
 //
-// - `drawPlayer(ctx, aim, look)` over the player's 4 x 4 cells (64 x 64 pixels). `aim` is the
+// - `drawVermazer(ctx, aim, look)` over the Vermazer's 4 x 4 cells (64 x 64 pixels). `aim` is the
 //   last firing direction (`state.aim`: x and y each -1, 0 or 1, y down; (0, 0) before the
 //   first shot); `look` is `{ blinking, brows }`: whether the eyes blink and whether the
 //   eyebrows are shown.
-// - `drawSnipe(ctx, dir, look)` over a snipe's 4 x 2 cells (64 x 32 pixels). `dir` is its
-//   direction `{ dx, dy }` (a snipe will do); `look` is `{ blinking, mouthOpen }`.
+// - `drawMazerat(ctx, dir, look)` over a Mazerat's 4 x 2 cells (64 x 32 pixels). `dir` is its
+//   direction `{ dx, dy }` (a Mazerat will do); `look` is `{ blinking, mouthOpen }`.
 // - `drawGhost(ctx, look)` over a ghost's 2 x 2 cells (32 x 32 pixels); `look` is
 //   `{ blinking }`.
 //
 // Each shape of section 3 is given in a reference frame and drawn scaled uniformly to fit the
-// footprint (or the snipe's face half) and centred on it, so the tests work out each shape's
+// footprint (or the Mazerat's face half) and centred on it, so the tests work out each shape's
 // place, size and radius in pixels from the reference values. Rectangles are drawn with
 // `rect`, `fillRect` or `roundRect` (one radius), polygons with `moveTo` and `lineTo`, all
 // with flat colour fills only: no strokes, curves, gradients, alpha, shadows or filters
@@ -124,14 +124,14 @@ interface Part {
   readonly shape: Shape;
 }
 
-// Spec 3 (Player) colours.
+// Spec 3 (Vermazer) colours.
 const BODY = "#e8eef5";
 const SHADE = "#aebdcc";
 const PUPIL = "#05070d";
 const ACCENT = "#35e0ff";
 
-// Spec 3: the player's reference frame spans x 0-132 and y 0-134, fitted to its 4 x 4 cells.
-const PLAYER = fit(132, 134, 0, 0, 4 * CELL, 4 * CELL);
+// Spec 3: the Vermazer's reference frame spans x 0-132 and y 0-134, fitted to its 4 x 4 cells.
+const VERMAZER = fit(132, 134, 0, 0, 4 * CELL, 4 * CELL);
 
 // Spec 3: the left eye's slit by the last firing direction; a diagonal takes the x of its
 // horizontal part and the y and height of its vertical part.
@@ -142,11 +142,11 @@ function slit(aim: Point): { x: number; y: number; h: number } {
   return { x, y: 8, h: 34 };
 }
 
-function playerParts(
+function vermazerParts(
   aim: Point,
   look: { blinking: boolean; brows: boolean },
 ): Part[] {
-  const f = PLAYER;
+  const f = VERMAZER;
   const parts: Part[] = [];
   const EYES = 0;
   const PUPILS = 1;
@@ -234,7 +234,7 @@ function playerParts(
   return parts;
 }
 
-// Spec 3 (Snipe) colours.
+// Spec 3 (Mazerat) colours.
 const HEAD = "#3ddc5a";
 const HEAD_SHADE = "#24a844";
 const DARK = "#05070d";
@@ -332,7 +332,7 @@ function headParts(
   return parts;
 }
 
-// Spec 2.4: a snipe's face half is its right half when it goes down-left, left or up-left.
+// Spec 2.4: a Mazerat's face half is its right half when it goes down-left, left or up-left.
 function facesRight([dx]: Dir): boolean {
   return dx < 0;
 }
@@ -371,7 +371,7 @@ function arrowParts(dir: Dir, degrees: number): Part[] {
   ];
 }
 
-function snipeParts(
+function mazeratParts(
   dir: Dir,
   degrees: number,
   look: { blinking: boolean; mouthOpen: boolean },
@@ -424,21 +424,21 @@ function expectParts(
   expect(order).toEqual([]);
 }
 
-function drawnPlayer(
+function drawnVermazer(
   aim: Point,
   look: { blinking: boolean; brows: boolean },
 ): { shapes: Shape[]; problems: string[] } {
   const rec = recordingContext();
-  sprites.drawPlayer(rec.ctx, aim, look);
+  sprites.drawVermazer(rec.ctx, aim, look);
   return rec;
 }
 
-function drawnSnipe(
+function drawnMazerat(
   [dx, dy]: Dir,
   look: { blinking: boolean; mouthOpen: boolean },
 ): { shapes: Shape[]; problems: string[] } {
   const rec = recordingContext();
-  sprites.drawSnipe(rec.ctx, { dx, dy }, look);
+  sprites.drawMazerat(rec.ctx, { dx, dy }, look);
   return rec;
 }
 
@@ -475,13 +475,13 @@ function bounds(shapes: readonly Shape[]): {
 
 // ===========================================================================================
 
-describe("3 Presentation: Player — the sprite's shapes, sizes, radii and colours", () => {
+describe("3 Presentation: Vermazer — the sprite's shapes, sizes, radii and colours", () => {
   it.each(AIMS)(
     "looking %s, eyebrows hidden: eyes, pupils and body, scaled to its 4 x 4 cells and centred, in drawing order",
     (_name, aim) => {
       const look = { blinking: false, brows: false };
-      const { shapes, problems } = drawnPlayer(aim, look);
-      expectParts(shapes, problems, playerParts(aim, look));
+      const { shapes, problems } = drawnVermazer(aim, look);
+      expectParts(shapes, problems, vermazerParts(aim, look));
     },
   );
 
@@ -489,10 +489,10 @@ describe("3 Presentation: Player — the sprite's shapes, sizes, radii and colou
     "looking %s, eyebrows shown: the same, and both eyebrows drawn last",
     (_name, aim) => {
       const look = { blinking: false, brows: true };
-      const { shapes, problems } = drawnPlayer(aim, look);
-      expectParts(shapes, problems, playerParts(aim, look));
+      const { shapes, problems } = drawnVermazer(aim, look);
+      expectParts(shapes, problems, vermazerParts(aim, look));
       // Both eyebrows are the last two shapes.
-      const brows = playerParts(aim, look).filter((p) => p.group === 3);
+      const brows = vermazerParts(aim, look).filter((p) => p.group === 3);
       expect(brows).toHaveLength(2);
       for (const brow of brows) {
         const i = shapes.findIndex((s) => sameShape(brow.shape, s));
@@ -505,7 +505,7 @@ describe("3 Presentation: Player — the sprite's shapes, sizes, radii and colou
     // 134 reference units high fill 64 pixels; 132 wide leave 64 - 132 * 64 / 134 pixels,
     // half on each side.
     const side = (64 - (132 * 64) / 134) / 2;
-    const without = drawnPlayer(
+    const without = drawnVermazer(
       { x: 1, y: 0 },
       { blinking: false, brows: false },
     );
@@ -515,7 +515,7 @@ describe("3 Presentation: Player — the sprite's shapes, sizes, radii and colou
     expect(b.top).toBeCloseTo(0, 6);
     expect(b.bottom).toBeCloseTo(64, 6);
     const shown = bounds(
-      drawnPlayer({ x: 1, y: 0 }, { blinking: false, brows: true }).shapes,
+      drawnVermazer({ x: 1, y: 0 }, { blinking: false, brows: true }).shapes,
     );
     // Up to y -20 in the reference frame.
     expect(shown.top).toBeCloseTo((-20 * 64) / 134, 6);
@@ -530,11 +530,11 @@ describe("3 Presentation: Player — the sprite's shapes, sizes, radii and colou
       "right slit",
       "right glint",
     ]);
-    const fixed = playerParts({ x: 0, y: 0 }, look).filter(
+    const fixed = vermazerParts({ x: 0, y: 0 }, look).filter(
       (p) => !pupils.has(p.name),
     );
     for (const [name, aim] of AIMS) {
-      const { shapes } = drawnPlayer(aim, look);
+      const { shapes } = drawnVermazer(aim, look);
       for (const part of fixed) {
         expect(
           shapes.some((s) => sameShape(part.shape, s)),
@@ -545,19 +545,19 @@ describe("3 Presentation: Player — the sprite's shapes, sizes, radii and colou
   });
 });
 
-describe("3 Presentation: Player — blinking", () => {
+describe("3 Presentation: Vermazer — blinking", () => {
   it.each(AIMS)(
     "looking %s, each eye is drawn as its shade strip only: no eye white above it and no pupil",
     (_name, aim) => {
       for (const brows of [false, true]) {
         const look = { blinking: true, brows };
-        const { shapes, problems } = drawnPlayer(aim, look);
-        expectParts(shapes, problems, playerParts(aim, look));
+        const { shapes, problems } = drawnVermazer(aim, look);
+        expectParts(shapes, problems, vermazerParts(aim, look));
         // No eye white (60 x 50) and nothing in the pupils' colour.
         expect(
           shapes.filter((s) => s.colour === PUPIL).map(describeShape),
         ).toEqual([]);
-        const white = playerParts(aim, { blinking: false, brows })[0];
+        const white = vermazerParts(aim, { blinking: false, brows })[0];
         expect(white.name).toBe("left eye white");
         expect(shapes.some((s) => sameShape(white.shape, s))).toBe(false);
       }
@@ -565,13 +565,13 @@ describe("3 Presentation: Player — blinking", () => {
   );
 });
 
-describe("3 Presentation: Snipe — the sprite's shapes, sizes, radii and colours", () => {
+describe("3 Presentation: Mazerat — the sprite's shapes, sizes, radii and colours", () => {
   it.each(DIRECTIONS)(
     "going %s, mouth shut: the upright head on its face half and the arrow turned to its direction in its spear half",
     (_name, dir, degrees) => {
       const look = { blinking: false, mouthOpen: false };
-      const { shapes, problems } = drawnSnipe(dir, look);
-      expectParts(shapes, problems, snipeParts(dir, degrees, look));
+      const { shapes, problems } = drawnMazerat(dir, look);
+      expectParts(shapes, problems, mazeratParts(dir, degrees, look));
     },
   );
 
@@ -579,8 +579,8 @@ describe("3 Presentation: Snipe — the sprite's shapes, sizes, radii and colour
     "going %s, mouth open: the mouth's bottom edge and the lower teeth 6 lower",
     (_name, dir, degrees) => {
       const look = { blinking: false, mouthOpen: true };
-      const { shapes, problems } = drawnSnipe(dir, look);
-      expectParts(shapes, problems, snipeParts(dir, degrees, look));
+      const { shapes, problems } = drawnMazerat(dir, look);
+      expectParts(shapes, problems, mazeratParts(dir, degrees, look));
     },
   );
 
@@ -589,8 +589,8 @@ describe("3 Presentation: Snipe — the sprite's shapes, sizes, radii and colour
     (_name, dir, degrees) => {
       for (const mouthOpen of [false, true]) {
         const look = { blinking: true, mouthOpen };
-        const { shapes, problems } = drawnSnipe(dir, look);
-        expectParts(shapes, problems, snipeParts(dir, degrees, look));
+        const { shapes, problems } = drawnMazerat(dir, look);
+        expectParts(shapes, problems, mazeratParts(dir, degrees, look));
         expect(shapes.filter((s) => s.colour === GLINT)).toEqual([]);
       }
     },
@@ -599,7 +599,7 @@ describe("3 Presentation: Snipe — the sprite's shapes, sizes, radii and colour
   it("draws the head on the right half going down-left, left or up-left and on the left half otherwise, never turned", () => {
     const look = { blinking: false, mouthOpen: false };
     for (const [name, dir] of DIRECTIONS) {
-      const { shapes } = drawnSnipe(dir, look);
+      const { shapes } = drawnMazerat(dir, look);
       const head = shapes.filter((s) => s.colour !== ARROW);
       const b = bounds(head);
       const left = facesRight(dir) ? 2 * CELL : 0;
@@ -622,7 +622,10 @@ describe("3 Presentation: Snipe — the sprite's shapes, sizes, radii and colour
 
   it("keeps the arrow inside its spear half for every direction", () => {
     for (const [name, dir] of DIRECTIONS) {
-      const { shapes } = drawnSnipe(dir, { blinking: false, mouthOpen: false });
+      const { shapes } = drawnMazerat(dir, {
+        blinking: false,
+        mouthOpen: false,
+      });
       const arrow = shapes.filter((s) => s.colour === ARROW);
       expect(arrow, name).toHaveLength(2);
       const b = bounds(arrow);
@@ -635,7 +638,7 @@ describe("3 Presentation: Snipe — the sprite's shapes, sizes, radii and colour
   });
 });
 
-describe("3 Presentation: Ghost — the snipe's head without the arrow", () => {
+describe("3 Presentation: Ghost — the Mazerat's head without the arrow", () => {
   it("draws the head over its 2 x 2 cells with its mouth shut, and no arrow", () => {
     const look = { blinking: false };
     const { shapes, problems } = drawnGhost(look);

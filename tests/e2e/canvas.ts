@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { CELL_PX, PLAYER_AREA_ON_CANVAS, type Box } from "./game";
+import { CELL_PX, VERMAZER_AREA_ON_CANVAS, type Box } from "./game";
 
 // Reads the game's canvas in the page through its 2D context. Pixels are compared as 32-bit
 // numbers (the four bytes R, G, B, A of a pixel), the same in every helper here.
@@ -28,7 +28,7 @@ export async function canvasLabel(page: Page): Promise<string> {
 export async function open(page: Page, path: string): Promise<string[]> {
   const errors = collectErrors(page);
   await page.goto(path);
-  await expect.poll(() => canvasLabel(page)).toContain("Snipes Web");
+  await expect.poll(() => canvasLabel(page)).toContain("Vermaze 82");
   await page.keyboard.press("Enter");
   // Two frames, so that the game has replaced the title on the canvas.
   await page.evaluate(
@@ -64,7 +64,7 @@ export async function openTitleWithClock(
   await page.clock.pauseAt(1000);
   await page.goto(path);
   await page.clock.runFor(TITLE_MS);
-  expect(await canvasLabel(page)).toContain("Snipes Web");
+  expect(await canvasLabel(page)).toContain("Vermaze 82");
   return errors;
 }
 
@@ -112,13 +112,13 @@ function blocksWithDetail(page: Page): Promise<number> {
   });
 }
 
-// What canvasHash leaves out: the HUD row, `hud` pixels high, and the player's footprint with
+// What canvasHash leaves out: the HUD row, `hud` pixels high, and the Vermazer's footprint with
 // a cell all round it.
-const HASH_SKIP = { ...PLAYER_AREA_ON_CANVAS, hud: CELL_PX };
+const HASH_SKIP = { ...VERMAZER_AREA_ON_CANVAS, hud: CELL_PX };
 
-// A hash of the canvas below the HUD row, except the player's footprint in the middle of the
+// A hash of the canvas below the HUD row, except the Vermazer's footprint in the middle of the
 // view and a cell all round it, where it blinks and shows its eyebrows now and then (3). The
-// HUD row is left out: it counts the enemies left (3, WP 13), which goes up whenever a hive
+// HUD row is left out: it counts the enemies left (3, WP 13), which goes up whenever a nest
 // anywhere in the maze spawns.
 export function canvasHash(page: Page): Promise<number> {
   return page.evaluate((skip) => {

@@ -15,34 +15,34 @@ import * as view from "../../src/render/view";
 // Spec 2.1, 2.4, 2.5, 2.10, 3 and 9.1 WP 16b: shots step as in the original.
 //
 // - A straight shot takes one straight step of one cell per tick. Every diagonal shot, the
-//   player's and the snipes', takes its step as two straight steps of one cell: heading
+//   Vermazer's and the Mazerats', takes its step as two straight steps of one cell: heading
 //   up-left or up-right the horizontal step comes first, heading down-left or down-right the
 //   vertical one. The second starts from the first step's position, so it ends on the diagonal
 //   position. Each step is tested with the shot's 2 x 2 footprint, with wrap-around: it is
 //   blocked when its footprint there covers a wall cell.
-// - A shot with no bounces (a snipe's, a player's at a letter without bouncing, or one that
+// - A shot with no bounces (a Mazerat's, a Vermazer's at a letter without bouncing, or one that
 //   has used its N) disappears at the first blocked step, where it stood at the start of the
 //   tick, and hits nothing more: not at the first step's position either. With both steps
 //   open it moves to the diagonal position and hits only what it covers there.
-// - A bouncing shot (the player's diagonal shots at G-L and Q-Z, 2.6) with bounces left
+// - A bouncing shot (the Vermazer's diagonal shots at G-L and Q-Z, 2.6) with bounces left
 //   reverses only the blocked step's direction and uses one bounce. Blocked on its first step
 //   it stays where it is and hits nothing on that tick; blocked on its second it ends the tick
-//   at the first step's position and hits what it covers there, the player included, also on
+//   at the first step's position and hits what it covers there, the Vermazer included, also on
 //   the tick of its first bounce.
 // - Spec 3: after a second-step bounce the shot is drawn sliding from its old position to the
 //   first step's position; after a first-step bounce it is drawn where it is.
 //
 // Spec 2.5 (v0.25, WP 16c): a shot steps on ticks 1, 3, 5, 6, 8, 10, 11, ... after the tick it
 // appears (3 steps every 5 ticks) and does not move between; a bounce is one of its steps.
-// These tests are about steps, so `watch` and `watchSnipeShot` follow a shot step by step:
+// These tests are about steps, so `watch` and `watchMazeratShot` follow a shot step by step:
 // they check that it does not move or turn on the ticks between its steps, and give it and
-// the state after each step. A snipe's shot put into a state counts as one that appeared on
+// the state after each step. A Mazerat's shot put into a state counts as one that appeared on
 // the tick before. Where a test needs a tick between steps, it says so.
 //
-// The shots in flight are `state.shots` and `state.snipeShots`, each with its position (`x`,
+// The shots in flight are `state.shots` and `state.mazeratShots`, each with its position (`x`,
 // `y`, the top-left cell) and direction (`dx`, `dy`), as in the WP 08 and WP 16 tests. A
-// snipe's shot is put into the state as such plain data; a player's shot is fired by the
-// player, so that how it keeps its bounces left stays the implementation's. Which value of
+// Mazerat's shot is put into the state as such plain data; a Vermazer's shot is fired by the
+// Vermazer, so that how it keeps its bounces left stays the implementation's. Which value of
 // the bounce draw gives which N is found out as in tests/unit/bounce.test.ts. Where a shot is
 // drawn comes from `drawnPositions(state, alpha)` in src/render/view.ts (WP 11b).
 
@@ -56,9 +56,9 @@ interface Flying {
   readonly dir: Dir;
 }
 
-const PLAYER = 4; // the player's footprint is PLAYER x PLAYER cells (2.10)
+const VERMAZER = 4; // the Vermazer's footprint is VERMAZER x VERMAZER cells (2.10)
 const SHOT = 2; // a shot's footprint is SHOT x SHOT cells (2.10)
-const HIVE = 4; // a hive's footprint is HIVE x HIVE cells (2.10)
+const NEST = 4; // a nest's footprint is NEST x NEST cells (2.10)
 const MOST = 8; // 2.5: N is at most 8
 
 const UP: Dir = [0, -1];
@@ -120,7 +120,7 @@ function tickOfStep(k: number): number {
   return 5 * Math.floor((k - 1) / 3) + [1, 3, 5][(k - 1) % 3];
 }
 
-// The tick, counted from 1 for the tick a player's shot is fired on as `watch` counts, on which
+// The tick, counted from 1 for the tick a Vermazer's shot is fired on as `watch` counts, on which
 // it takes its k-th step.
 function ticksFor(k: number): number {
   return tickOfStep(k) + 1;
@@ -198,11 +198,11 @@ function fits(maze: Grid, p: Point): boolean {
   return true;
 }
 
-// Spec 2.10: where a player's shot fired d appears, next to the player at p.
+// Spec 2.10: where a Vermazer's shot fired d appears, next to the Vermazer at p.
 function spawnFor(p: Point, [dx, dy]: Dir): Point {
   return {
-    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + PLAYER : p.x + 1,
-    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + PLAYER : p.y + 1,
+    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + VERMAZER : p.x + 1,
+    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + VERMAZER : p.y + 1,
   };
 }
 
@@ -297,32 +297,32 @@ function game(skill: string): GameState {
 
 interface Setup {
   readonly maze: Grid;
-  readonly player: Point;
+  readonly vermazer: Point;
   readonly skill?: string;
   readonly rng?: Rng;
-  readonly hives?: readonly Point[];
-  readonly snipeShots?: readonly Flying[];
+  readonly nests?: readonly Point[];
+  readonly mazeratShots?: readonly Flying[];
 }
 
 // A game at `skill` (G1, bouncing and no other feature, if not given) in `maze` with the
-// player at `player`, in play, the given hives with no hits taken and the given snipes' shots,
+// Vermazer at `vermazer`, in play, the given nests with no hits taken and the given Mazerats' shots,
 // and nothing else.
 function arena(setup: Setup): GameState {
   const g = game(setup.skill ?? "G1");
-  const template = createGame(1, "A1").hives[0];
+  const template = createGame(1, "A1").nests[0];
   return {
     ...g,
     maze: setup.maze,
-    player: { ...g.player, ...wrapped(setup.maze, setup.player) },
-    hives: (setup.hives ?? []).map((h) => ({
+    vermazer: { ...g.vermazer, ...wrapped(setup.maze, setup.vermazer) },
+    nests: (setup.nests ?? []).map((h) => ({
       ...template,
       ...wrapped(setup.maze, h),
       hits: 0,
     })),
-    snipes: [],
+    mazerats: [],
     ghosts: [],
     shots: [],
-    snipeShots: (setup.snipeShots ?? []).map((s) => ({
+    mazeratShots: (setup.mazeratShots ?? []).map((s) => ({
       ...wrapped(setup.maze, s),
       dx: s.dir[0],
       dy: s.dir[1],
@@ -333,7 +333,7 @@ function arena(setup: Setup): GameState {
 }
 
 interface Watched {
-  /** The player's shot where it appeared, then after each of its steps, while it is there. */
+  /** The Vermazer's shot where it appeared, then after each of its steps, while it is there. */
   readonly path: Flying[];
   /** The state after the tick it was fired on, then after the tick of each of its steps;
    * the last is the state after the tick it was gone on, if it is gone. */
@@ -383,26 +383,26 @@ function watch(
   return { path, states, ticks, ended: false };
 }
 
-// Steps a game with no input and follows its one snipe's shot, which appeared on the tick
+// Steps a game with no input and follows its one Mazerat's shot, which appeared on the tick
 // before, until it is gone or has taken `limit` steps: the shot after each step, and the
 // states after the tick of each step (and of the tick it is gone on). On the ticks between
 // its steps it must be where it was, going the same way (2.5).
-function watchSnipeShot(
+function watchMazeratShot(
   state: GameState,
   limit = 40,
 ): { path: Flying[]; states: GameState[] } {
   const path: Flying[] = [];
   const states: GameState[] = [];
-  let last = state.snipeShots.map(look)[0];
+  let last = state.mazeratShots.map(look)[0];
   let s = state;
   for (let tick = 1; path.length < limit; tick++) {
     s = step(s, NO_INPUT);
-    expect(s.snipeShots.length, `tick ${tick}`).toBeLessThanOrEqual(1);
-    if (s.snipeShots.length === 0) {
+    expect(s.mazeratShots.length, `tick ${tick}`).toBeLessThanOrEqual(1);
+    if (s.mazeratShots.length === 0) {
       states.push(s);
       break;
     }
-    const now = look(s.snipeShots[0]);
+    const now = look(s.mazeratShots[0]);
     if (stepsOn(tick)) {
       path.push(now);
       states.push(s);
@@ -415,7 +415,7 @@ function watchSnipeShot(
 }
 
 // A corridor 200 cells long, open from row 1 to row 8, with walls on rows 0 and 9: a shot
-// fired down-right along it bounces off its two walls, away from the player at its left end.
+// fired down-right along it bounces off its two walls, away from the Vermazer at its left end.
 const corridor = createGrid(200, 10, ({ y }) =>
   y === 0 || y === 9 ? "wall" : "open",
 );
@@ -430,7 +430,7 @@ function bounceTable(): number[] {
     const seen = watch(
       arena({
         maze: corridor,
-        player: IN_CORRIDOR,
+        vermazer: IN_CORRIDOR,
         rng: rngIn(b / 8, b / 8 + 1 / 64),
       }),
       DOWN_RIGHT,
@@ -455,7 +455,7 @@ function rngFor(n: number): Rng {
 
 // --- The places the tests use --------------------------------------------------------------
 
-// The player in an open 240 x 240 field at P; a shot it fires d is at Q = q(d) after K steps,
+// The Vermazer in an open 240 x 240 field at P; a shot it fires d is at Q = q(d) after K steps,
 // so path[K] is Q, and the walls of a test are around Q.
 const SIZE = 240;
 const P = { x: 100, y: 100 };
@@ -611,15 +611,15 @@ function checkPlaces(d: Dir): void {
     expect(covers(field, p, SHOT, cell)).toBe(false);
     expect(covers(field, diagonal, SHOT, cell)).toBe(false);
     const box = boxAway(p, d, cell);
-    expect(covers(field, box, HIVE, cell)).toBe(true);
+    expect(covers(field, box, NEST, cell)).toBe(true);
     for (let k = -K - 1; k <= 20; k++) {
-      expect(covers(field, box, HIVE, plus(p, d, k)), `${k} steps`).toBe(false);
+      expect(covers(field, box, NEST, plus(p, d, k)), `${k} steps`).toBe(false);
       for (const c of cellsOf(field, plus(p, d, k), SHOT)) {
         const [x, y] = c.split(",").map(Number);
-        expect(covers(field, box, HIVE, { x, y }), `${k} steps`).toBe(false);
+        expect(covers(field, box, NEST, { x, y }), `${k} steps`).toBe(false);
       }
     }
-    // The player's footprint is open and away from every wall of the tests.
+    // The Vermazer's footprint is open and away from every wall of the tests.
     const walls = [
       ...firstOnlyWall(p, d),
       ...secondOnlyWall(p, d),
@@ -628,8 +628,8 @@ function checkPlaces(d: Dir): void {
       ...columnWall(p, d),
     ];
     for (const w of walls) {
-      for (let y = P.y - 1; y <= P.y + PLAYER; y++) {
-        for (let x = P.x - 1; x <= P.x + PLAYER; x++) {
+      for (let y = P.y - 1; y <= P.y + VERMAZER; y++) {
+        for (let x = P.x - 1; x <= P.x + VERMAZER; x++) {
           expect(w).not.toEqual({ x, y });
         }
       }
@@ -638,11 +638,11 @@ function checkPlaces(d: Dir): void {
 }
 
 describe("2.5 Bullets: which straight step a diagonal shot tests first", () => {
-  // A player's shot at a letter without bouncing: the wall end that blocks the straight
+  // A Vermazer's shot at a letter without bouncing: the wall end that blocks the straight
   // position tested first stops it; one that blocks only the other straight position does
   // not. Heading up the horizontal step comes first, heading down the vertical one.
   it.each(DIAGONALS)(
-    "heading %s, a player's shot at A1 stops at a wall end that blocks the step it tests first, and passes one that blocks only the other",
+    "heading %s, a Vermazer's shot at A1 stops at a wall end that blocks the step it tests first, and passes one that blocks only the other",
     (name, d) => {
       checkPlaces(d);
       const p = q(d);
@@ -651,7 +651,7 @@ describe("2.5 Bullets: which straight step a diagonal shot tests first", () => {
         [secondOnlyWall(p, d), false],
       ] as const) {
         const maze = grid(SIZE, SIZE, walls);
-        const begin = arena({ maze, player: P, skill: "A1" });
+        const begin = arena({ maze, vermazer: P, skill: "A1" });
         const watched = watch(begin, d, { limit: K + 4 });
         for (let t = 0; t <= K; t++) {
           expect(watched.path[t], `${name}, step ${t}`).toEqual(
@@ -676,7 +676,7 @@ describe("2.5 Bullets: which straight step a diagonal shot tests first", () => {
   );
 
   it.each(["A1", "G1", "Z1"])(
-    "a snipe's diagonal shot at %s stops at a wall end that blocks the step it tests first, and passes one that blocks only the other",
+    "a Mazerat's diagonal shot at %s stops at a wall end that blocks the step it tests first, and passes one that blocks only the other",
     (skill) => {
       for (const [name, d] of DIAGONALS) {
         const p = q(d);
@@ -685,14 +685,14 @@ describe("2.5 Bullets: which straight step a diagonal shot tests first", () => {
           [secondOnlyWall(p, d), false],
         ] as const) {
           const maze = grid(SIZE, SIZE, walls);
-          // The player far from the shot's way.
+          // The Vermazer far from the shot's way.
           const begin = arena({
             maze,
-            player: plus(P, [-1, 0], 60),
+            vermazer: plus(P, [-1, 0], 60),
             skill,
-            snipeShots: [at(maze, p, d)],
+            mazeratShots: [at(maze, p, d)],
           });
-          const { path, states } = watchSnipeShot(begin, 3);
+          const { path, states } = watchMazeratShot(begin, 3);
           if (stops) {
             expect(path, `${name}: gone at once`).toEqual([]);
           } else {
@@ -709,7 +709,7 @@ describe("2.5 Bullets: which straight step a diagonal shot tests first", () => {
     },
   );
 
-  // A player's shot with N = 1 at G1 is fired d0 at a long vertical wall, bounces once, and
+  // A Vermazer's shot with N = 1 at G1 is fired d0 at a long vertical wall, bounces once, and
   // goes on as e with no bounces left. Then it meets the wall end of the test at R.
   // Heading up (d0 up), its first step is blocked: it bounces where it is. Heading down, its
   // second step is: it bounces at its first step's position, one cell down.
@@ -723,7 +723,7 @@ describe("2.5 Bullets: which straight step a diagonal shot tests first", () => {
   }
 
   it.each(DIAGONALS)(
-    "heading %s, a player's shot with no bounces left stops at a wall end that blocks the step it tests first, and passes one that blocks only the other",
+    "heading %s, a Vermazer's shot with no bounces left stops at a wall end that blocks the step it tests first, and passes one that blocks only the other",
     (name, e) => {
       const { d0, q0, q1, r, column } = afterOneBounce(e);
       for (const [end, stops] of [
@@ -737,9 +737,13 @@ describe("2.5 Bullets: which straight step a diagonal shot tests first", () => {
         expect(one[K + 1], name).toEqual(at(maze, q1, e));
         expect(one[K + 1 + M], name).toEqual(at(maze, r, e));
 
-        const watched = watch(arena({ maze, player: P, rng: rngFor(1) }), d0, {
-          limit: K + M + 5,
-        });
+        const watched = watch(
+          arena({ maze, vermazer: P, rng: rngFor(1) }),
+          d0,
+          {
+            limit: K + M + 5,
+          },
+        );
         expect(watched.path.slice(0, K + M + 2), name).toEqual(
           one.slice(0, K + M + 2),
         );
@@ -767,7 +771,7 @@ describe("2.5 Bullets: a bouncing shot reverses only the blocked step's directio
       // Only the straight position tested second blocked: the shot passes, keeping its bounce.
       const passing = grid(SIZE, SIZE, secondOnlyWall(p, d));
       const passed = watch(
-        arena({ maze: passing, player: P, rng: rngFor(1) }),
+        arena({ maze: passing, vermazer: P, rng: rngFor(1) }),
         d,
         {
           limit: K + 4,
@@ -779,7 +783,7 @@ describe("2.5 Bullets: a bouncing shot reverses only the blocked step's directio
       const long = horizontalFirst(d) ? columnWall(p, d) : rowWall(p, d);
       for (const walls of [firstOnlyWall(p, d), long]) {
         const maze = grid(SIZE, SIZE, walls);
-        const begin = arena({ maze, player: P, rng: rngFor(MOST) });
+        const begin = arena({ maze, vermazer: P, rng: rngFor(MOST) });
         const { path, states } = watch(begin, d, { limit: K + 3 });
         expect(path[K], name).toEqual(at(maze, p, d));
         const turned = turnedFirst(d);
@@ -800,7 +804,7 @@ describe("2.5 Bullets: a bouncing shot reverses only the blocked step's directio
       const long = horizontalFirst(d) ? rowWall(p, d) : columnWall(p, d);
       for (const walls of [diagonalOnlyWall(p, d), long]) {
         const maze = grid(SIZE, SIZE, walls);
-        const begin = arena({ maze, player: P, rng: rngFor(MOST) });
+        const begin = arena({ maze, vermazer: P, rng: rngFor(MOST) });
         const { path, states } = watch(begin, d, { limit: K + 3 });
         expect(path[K], name).toEqual(at(maze, p, d));
         const turned = turnedSecond(d);
@@ -875,7 +879,7 @@ describe("2.5 Bullets / 2.10 Sizes: corners and corner gaps take two bounces on 
         const maze = grid(SIZE, SIZE, walls(p, d));
         for (const n of [2, 3, MOST]) {
           const { path } = watch(
-            arena({ maze, player: P, rng: rngFor(n) }),
+            arena({ maze, vermazer: P, rng: rngFor(n) }),
             d,
             {
               limit: K + 5,
@@ -896,7 +900,7 @@ describe("2.5 Bullets / 2.10 Sizes: corners and corner gaps take two bounces on 
       (name, d, ticks) => {
         const p = q(d);
         const maze = grid(SIZE, SIZE, walls(p, d));
-        const begin = arena({ maze, player: P, rng: rngFor(1) });
+        const begin = arena({ maze, vermazer: P, rng: rngFor(1) });
         const watched = watch(begin, d, { limit: K + 5 });
         expect(watched.path[K], name).toEqual(at(maze, p, d));
         const [offset, dir] = ticks[0];
@@ -994,7 +998,7 @@ describe("2.1 Maze / 2.5 Bullets: diagonal shots step across the maze edges", ()
     ],
   ];
 
-  // Where the player stands so that its shot fired d is at `target` after K + 1 ticks.
+  // Where the Vermazer stands so that its shot fired d is at `target` after K + 1 ticks.
   function shooterFor(target: Point, [dx, dy]: Dir): Point {
     const offset = spawnFor({ x: 0, y: 0 }, [dx, dy]);
     return wrapped(grid(W, H), {
@@ -1022,12 +1026,12 @@ describe("2.1 Maze / 2.5 Bullets: diagonal shots step across the maze edges", ()
         expect(fits(walled, first), name).toBe(which === "second");
         expect(fits(walled, plus(target, d)), name).toBe(which === "first");
 
-        // With no wall: the player's shot, at a letter without and with bouncing, and a
-        // snipe's shot move on across the edge.
+        // With no wall: the Vermazer's shot, at a letter without and with bouncing, and a
+        // Mazerat's shot move on across the edge.
         const field = grid(W, H);
         for (const skill of ["A1", "G1"]) {
           const { path } = watch(
-            arena({ maze: field, player: shooterFor(target, d), skill }),
+            arena({ maze: field, vermazer: shooterFor(target, d), skill }),
             d,
             { limit: K + 3 },
           );
@@ -1037,43 +1041,43 @@ describe("2.1 Maze / 2.5 Bullets: diagonal shots step across the maze edges", ()
             dir: d,
           });
         }
-        const moved = watchSnipeShot(
+        const moved = watchMazeratShot(
           arena({
             maze: field,
-            player: { x: 30, y: 30 },
-            snipeShots: [{ ...target, dir: d }],
+            vermazer: { x: 30, y: 30 },
+            mazeratShots: [{ ...target, dir: d }],
           }),
           1,
         );
-        expect(moved.path, `${name}, a snipe's shot`).toEqual([
+        expect(moved.path, `${name}, a Mazerat's shot`).toEqual([
           { ...open, dir: d },
         ]);
 
         // With the wall: a shot with no bounces stops where it stood.
         const stopped = watch(
-          arena({ maze: walled, player: shooterFor(target, d), skill: "A1" }),
+          arena({ maze: walled, vermazer: shooterFor(target, d), skill: "A1" }),
           d,
           { limit: K + 3 },
         );
         expect(stopped.path[K], name).toEqual({ ...target, dir: d });
         expect(stopped.ended, name).toBe(true);
         expect(stopped.path, name).toHaveLength(K + 1);
-        const gone = watchSnipeShot(
+        const gone = watchMazeratShot(
           arena({
             maze: walled,
-            player: { x: 30, y: 30 },
+            vermazer: { x: 30, y: 30 },
             skill: "G1",
-            snipeShots: [{ ...target, dir: d }],
+            mazeratShots: [{ ...target, dir: d }],
           }),
           1,
         );
-        expect(gone.path, `${name}, a snipe's shot`).toEqual([]);
+        expect(gone.path, `${name}, a Mazerat's shot`).toEqual([]);
 
         // A bouncing shot bounces off it.
         const bouncing = watch(
           arena({
             maze: walled,
-            player: shooterFor(target, d),
+            vermazer: shooterFor(target, d),
             rng: rngFor(MOST),
           }),
           d,
@@ -1087,7 +1091,7 @@ describe("2.1 Maze / 2.5 Bullets: diagonal shots step across the maze edges", ()
 });
 
 describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
-  // The hive's or the player's footprint covers a cell of the first step's position, and
+  // The nest's or the Vermazer's footprint covers a cell of the first step's position, and
   // neither the shot's position, nor the diagonal position, nor anything on the shot's line.
   function boxAtFirstStep(p: Point, d: Dir): Point {
     return boxAway(p, d, firstStepOnlyCell(p, d));
@@ -1097,10 +1101,10 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
   function notHitWhenBothOpen(name: string, d: Dir): void {
     const p = q(d);
     const maze = grid(SIZE, SIZE);
-    const hive = boxAtFirstStep(p, d);
+    const nest = boxAtFirstStep(p, d);
     for (const skill of ["A1", "G1"]) {
       const { path, states } = watch(
-        arena({ maze, player: P, skill, hives: [hive] }),
+        arena({ maze, vermazer: P, skill, nests: [nest] }),
         d,
         { limit: K + 6 },
       );
@@ -1109,21 +1113,21 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
       );
       for (const s of states) {
         expect(
-          s.hives.map((h) => h.hits),
+          s.nests.map((h) => h.hits),
           `${name} at ${skill}`,
         ).toEqual([0]);
       }
     }
-    // A snipe's shot passes a hive, and the player, covered only there.
-    for (const target of ["hive", "player"] as const) {
+    // A Mazerat's shot passes a nest, and the Vermazer, covered only there.
+    for (const target of ["nest", "vermazer"] as const) {
       const begin = arena({
         maze,
-        player: target === "player" ? hive : plus(P, [-1, 0], 60),
+        vermazer: target === "vermazer" ? nest : plus(P, [-1, 0], 60),
         skill: "A1",
-        hives: target === "hive" ? [hive] : [],
-        snipeShots: [at(maze, p, d)],
+        nests: target === "nest" ? [nest] : [],
+        mazeratShots: [at(maze, p, d)],
       });
-      const { path, states } = watchSnipeShot(begin, 4);
+      const { path, states } = watchMazeratShot(begin, 4);
       expect(path, `${name}, ${target}`).toEqual(
         range(1, 4).map((k) => at(maze, plus(p, d, k), d)),
       );
@@ -1131,9 +1135,9 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
         expect(s.lives, `${name}, ${target}`).toBe(begin.lives);
         expect(s.respawn, `${name}, ${target}`).toBe(0);
         expect(
-          s.hives.map((h) => h.hits),
+          s.nests.map((h) => h.hits),
           `${name}, ${target}`,
-        ).toEqual(target === "hive" ? [0] : []);
+        ).toEqual(target === "nest" ? [0] : []);
       }
     }
   }
@@ -1142,10 +1146,10 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
   function notHitWhenStopped(name: string, d: Dir): void {
     const p = q(d);
     const maze = grid(SIZE, SIZE, diagonalOnlyWall(p, d));
-    const hive = boxAtFirstStep(p, d);
-    // A player's shot at a letter without bouncing.
+    const nest = boxAtFirstStep(p, d);
+    // A Vermazer's shot at a letter without bouncing.
     const watched = watch(
-      arena({ maze, player: P, skill: "A1", hives: [hive] }),
+      arena({ maze, vermazer: P, skill: "A1", nests: [nest] }),
       d,
       { limit: K + 4 },
     );
@@ -1154,29 +1158,29 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
     expect(watched.path, name).toHaveLength(K + 1);
     for (const s of watched.states) {
       expect(
-        s.hives.map((h) => h.hits),
+        s.nests.map((h) => h.hits),
         name,
       ).toEqual([0]);
     }
-    // A snipe's shot, with a hive or the player there.
-    for (const target of ["hive", "player"] as const) {
+    // A Mazerat's shot, with a nest or the Vermazer there.
+    for (const target of ["nest", "vermazer"] as const) {
       for (const skill of ["A1", "G1"]) {
         const begin = arena({
           maze,
-          player: target === "player" ? hive : plus(P, [-1, 0], 60),
+          vermazer: target === "vermazer" ? nest : plus(P, [-1, 0], 60),
           skill,
-          hives: target === "hive" ? [hive] : [],
-          snipeShots: [at(maze, p, d)],
+          nests: target === "nest" ? [nest] : [],
+          mazeratShots: [at(maze, p, d)],
         });
-        const { path, states } = watchSnipeShot(begin, 3);
+        const { path, states } = watchMazeratShot(begin, 3);
         expect(path, `${name}, ${target} at ${skill}`).toEqual([]);
         for (const s of states) {
           expect(s.lives, `${name}, ${target} at ${skill}`).toBe(begin.lives);
           expect(s.respawn, `${name}, ${target} at ${skill}`).toBe(0);
           expect(
-            s.hives.map((h) => h.hits),
+            s.nests.map((h) => h.hits),
             `${name}, ${target} at ${skill}`,
-          ).toEqual(target === "hive" ? [0] : []);
+          ).toEqual(target === "nest" ? [0] : []);
         }
       }
     }
@@ -1189,22 +1193,22 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
       notHitWhenStopped(name, d);
       const p = q(d);
       const maze = grid(SIZE, SIZE, diagonalOnlyWall(p, d));
-      const hive = boxAtFirstStep(p, d);
+      const nest = boxAtFirstStep(p, d);
       const watched = watch(
-        arena({ maze, player: P, rng: rngFor(MOST), hives: [hive] }),
+        arena({ maze, vermazer: P, rng: rngFor(MOST), nests: [nest] }),
         d,
         { limit: K + 4 },
       );
       expect(watched.path[K], name).toEqual(at(maze, p, d));
       for (let t = 0; t <= K; t++) {
         expect(
-          watched.states[t].hives.map((h) => h.hits),
+          watched.states[t].nests.map((h) => h.hits),
           name,
         ).toEqual([0]);
       }
-      // The hit: the hive takes it and the shot is gone.
+      // The hit: the nest takes it and the shot is gone.
       expect(
-        watched.states[K + 1].hives.map((h) => h.hits),
+        watched.states[K + 1].nests.map((h) => h.hits),
         name,
       ).toEqual([1]);
       expect(watched.ended, name).toBe(true);
@@ -1213,17 +1217,19 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
   );
 
   it.each(DIAGONALS)(
-    "heading %s, a second-step bounce hits the player it covers at the first step's position, on the tick of its first bounce",
+    "heading %s, a second-step bounce hits the Vermazer it covers at the first step's position, on the tick of its first bounce",
     (name, d) => {
       const p = q(d);
       const maze = grid(SIZE, SIZE, diagonalOnlyWall(p, d));
       const spot = boxAtFirstStep(p, d);
-      const begin = arena({ maze, player: P, rng: rngFor(MOST) });
-      // The player moves there after the tick of the step before the bounce.
+      const begin = arena({ maze, vermazer: P, rng: rngFor(MOST) });
+      // The Vermazer moves there after the tick of the step before the bounce.
       const watched = watch(begin, d, {
         limit: K + 4,
         change: (s, tick) =>
-          tick === ticksFor(K) ? { ...s, player: { ...s.player, ...spot } } : s,
+          tick === ticksFor(K)
+            ? { ...s, vermazer: { ...s.vermazer, ...spot } }
+            : s,
       });
       expect(watched.path[K], name).toEqual(at(maze, p, d));
       expect(watched.states[K].lives, name).toBe(begin.lives);
@@ -1235,32 +1241,34 @@ describe("2.5 Bullets: what a diagonal shot hits on its two steps", () => {
   );
 
   it.each(DIAGONALS)(
-    "heading %s, a first-step bounce does not hit the player covering its position on that tick, and does on the next",
+    "heading %s, a first-step bounce does not hit the Vermazer covering its position on that tick, and does on the next",
     (name, d) => {
       const p = q(d);
       const maze = grid(SIZE, SIZE, firstOnlyWall(p, d));
-      // A spot for the player whose footprint covers the shot's at Q and no wall.
+      // A spot for the Vermazer whose footprint covers the shot's at Q and no wall.
       const spot = {
         x: d[0] > 0 ? p.x - 2 : p.x,
         y: d[1] > 0 ? p.y - 2 : p.y,
       };
-      for (let y = spot.y; y < spot.y + PLAYER; y++) {
-        for (let x = spot.x; x < spot.x + PLAYER; x++) {
+      for (let y = spot.y; y < spot.y + VERMAZER; y++) {
+        for (let x = spot.x; x < spot.x + VERMAZER; x++) {
           expect(cellAt(maze, { x, y }), name).toBe("open");
         }
       }
-      const begin = arena({ maze, player: P, rng: rngFor(MOST) });
+      const begin = arena({ maze, vermazer: P, rng: rngFor(MOST) });
       const watched = watch(begin, d, {
         limit: K + 4,
         change: (s, tick) =>
-          tick === ticksFor(K) ? { ...s, player: { ...s.player, ...spot } } : s,
+          tick === ticksFor(K)
+            ? { ...s, vermazer: { ...s.vermazer, ...spot } }
+            : s,
       });
       expect(watched.path[K], name).toEqual(at(maze, p, d));
-      // The bounce: the shot stays, and the player it covers is not hit.
+      // The bounce: the shot stays, and the Vermazer it covers is not hit.
       expect(watched.path[K + 1], name).toEqual(at(maze, p, turnedFirst(d)));
       expect(watched.states[K + 1].lives, name).toBe(begin.lives);
       expect(watched.states[K + 1].respawn, name).toBe(0);
-      // The next tick it hits the player where it stands, whether or not a step is due then
+      // The next tick it hits the Vermazer where it stands, whether or not a step is due then
       // (2.5, v0.25: hits are found in the first stage of every tick).
       const hit = watched.ticks[ticksFor(K + 1)];
       expect(hit.lives, name).toBe(begin.lives - 1);
@@ -1295,7 +1303,7 @@ describe("2.5 Bullets: each bounce uses one of N", () => {
     // Through the game, for each N.
     for (const n of range(1, MOST)) {
       const watched = watch(
-        arena({ maze: corridor, player: IN_CORRIDOR, rng: rngFor(n) }),
+        arena({ maze: corridor, vermazer: IN_CORRIDOR, rng: rngFor(n) }),
         DOWN_RIGHT,
       );
       expect(watched.ended, `N = ${n}`).toBe(true);
@@ -1334,7 +1342,7 @@ describe("2.5 Bullets: straight shots are unchanged", () => {
               : { x: start.x + i, y: far.y },
           );
           const maze = grid(SIZE, SIZE, [cell, ...line]);
-          const watched = watch(arena({ maze, player: P, skill }), d, {
+          const watched = watch(arena({ maze, vermazer: P, skill }), d, {
             limit: 60,
           });
           expect(watched.ended, `${name}, ${side}`).toBe(true);
@@ -1351,7 +1359,7 @@ describe("2.5 Bullets: straight shots are unchanged", () => {
   );
 
   it.each(["A1", "Z1"])(
-    "a snipe's straight shot at %s steps one cell at a time and stops at the first wall",
+    "a Mazerat's straight shot at %s steps one cell at a time and stops at the first wall",
     (skill) => {
       for (const [name, d] of STRAIGHTS) {
         const p = q(d);
@@ -1362,11 +1370,11 @@ describe("2.5 Bullets: straight shots are unchanged", () => {
         const maze = grid(SIZE, SIZE, line);
         const begin = arena({
           maze,
-          player: plus(P, [0, 1], 60),
+          vermazer: plus(P, [0, 1], 60),
           skill,
-          snipeShots: [at(maze, p, d)],
+          mazeratShots: [at(maze, p, d)],
         });
-        const { path } = watchSnipeShot(begin, 20);
+        const { path } = watchMazeratShot(begin, 20);
         expect(path, name).toEqual(model(maze, p, d, 0).slice(1));
         expect(path.length, name).toBeGreaterThan(5);
       }
@@ -1403,7 +1411,7 @@ describe("3 Presentation: Motion — a bounced shot is drawn where the bounce le
       for (const walls of [diagonalOnlyWall(p, d), long]) {
         const maze = grid(SIZE, SIZE, walls);
         const { states, ticks } = watch(
-          arena({ maze, player: P, rng: rngFor(MOST) }),
+          arena({ maze, vermazer: P, rng: rngFor(MOST) }),
           d,
           {
             limit: K + 4,
@@ -1458,12 +1466,12 @@ describe("3 Presentation: Motion — a bounced shot is drawn where the bounce le
     const H = 48;
     const target = { x: 63, y: 20 };
     const maze = grid(W, H, [{ x: 1, y: 19 }]);
-    const player = wrapped(maze, {
-      x: target.x - K - PLAYER,
+    const vermazer = wrapped(maze, {
+      x: target.x - K - VERMAZER,
       y: target.y + K + SHOT,
     });
     const { states, ticks } = watch(
-      arena({ maze, player, rng: rngFor(MOST) }),
+      arena({ maze, vermazer, rng: rngFor(MOST) }),
       UP_RIGHT,
       { limit: K + 3 },
     );
@@ -1491,7 +1499,7 @@ describe("3 Presentation: Motion — a bounced shot is drawn where the bounce le
       const p = q(d);
       const maze = grid(SIZE, SIZE, [...rowWall(p, d), ...columnWall(p, d)]);
       const { states, ticks } = watch(
-        arena({ maze, player: P, rng: rngFor(MOST) }),
+        arena({ maze, vermazer: P, rng: rngFor(MOST) }),
         d,
         {
           limit: K + 3,

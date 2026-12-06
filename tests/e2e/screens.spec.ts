@@ -13,7 +13,7 @@ import {
 import { CELL_PX, deathInSight, quietSeeds, TICKS_PER_SECOND } from "./game";
 import {
   gameOverRun,
-  hiveShotDown,
+  nestShotDown,
   openTitle,
   read,
   shown,
@@ -38,7 +38,7 @@ import {
 //   Esc goes back to the title.
 // - The high score is stored locally per skill level when a game is won or lost. Without
 //   storage the game still works.
-// - `?won=1` (4.3): every game on that page starts with no hives and no snipes, so it is won
+// - `?won=1` (4.3): every game on that page starts with no nests and no Mazerats, so it is won
 //   on its first tick, with the bonus for the digit's lives after 1 tick.
 // - Screen and pause keys act on a key press, not on its auto-repeat. Playwright sends a
 //   `keydown` with `repeat` set when `keyboard.down` is called again for a key already down.
@@ -85,7 +85,7 @@ test.describe("3 Presentation: the title screen", () => {
   }) => {
     const errors = await openTitle(page, "/");
     const title = await shown(page);
-    expect(title.label).toContain(`Snipes Web v${version}`);
+    expect(title.label).toContain(`Vermaze 82 v${version}`);
     expect(title.screen).toBe("title");
     expect(title.skill).toBe("A1");
     expect(title.best).toBe(0);
@@ -118,11 +118,11 @@ test.describe("3 Presentation: the title screen", () => {
     expect((await shown(page)).screen).toBe("title");
 
     await page.keyboard.press("Enter");
-    // Spec 2.6: digit 7 gives 6 hives and 4 lives.
+    // Spec 2.6: digit 7 gives 6 nests and 4 lives.
     const playing = await waitFor(page, "playing");
     expect(playing.skill).toBe("X7");
     expect(playing.lives).toBe(4);
-    expect(playing.hives).toBe(6);
+    expect(playing.nests).toBe(6);
     expect(playing.score).toBe(0);
     expect(errors).toEqual([]);
   });
@@ -297,7 +297,7 @@ test.describe("3 Presentation: the won screen, with ?won=1 (4.3)", () => {
     await waitFor(page, "won");
     await page.keyboard.press("Escape");
     const title = await waitFor(page, "title");
-    expect(title.label).toContain(`Snipes Web v${version}`);
+    expect(title.label).toContain(`Vermaze 82 v${version}`);
     expect(title.skill).toBe("B2");
     expect(title.best).toBe(wonScore(2));
     expect(errors).toEqual([]);
@@ -346,8 +346,8 @@ test.describe("3 Presentation: the won screen, with ?won=1 (4.3)", () => {
       const errors = await openTitle(page, `/?seed=${seed}&won=${value}`);
       await page.keyboard.press("Enter");
       const playing = await waitFor(page, "playing");
-      expect(playing.hives, `?won=${value}`).toBe(
-        createGame(seed).hives.length,
+      expect(playing.nests, `?won=${value}`).toBe(
+        createGame(seed).nests.length,
       );
       await page.waitForTimeout(500);
       expect((await shown(page)).screen, `?won=${value}`).toBe("playing");
@@ -505,7 +505,7 @@ async function playToTheEnd(page: Page, run: Ending): Promise<Shown> {
   return over;
 }
 
-test.describe("2.2 Player / 3 Presentation: game over after the last life", () => {
+test.describe("2.2 Vermazer / 3 Presentation: game over after the last life", () => {
   test.setTimeout(180_000);
 
   test("start → lose every life → game over, with the score, the best and New best!", async ({
@@ -543,7 +543,7 @@ test.describe("2.2 Player / 3 Presentation: game over after the last life", () =
         expect(again.skill).toBe("A9");
         expect(again.lives).toBe(2);
         expect(again.score).toBe(0);
-        expect(again.hives).toBe(createGame(run.seed, "A9").hives.length);
+        expect(again.nests).toBe(createGame(run.seed, "A9").nests.length);
         // Played the same way, it is the same game (3: every game on a `?seed=N` page uses N),
         // and ends with the same score, which is not strictly higher than the best.
         await page.clock.runFor(ms(run.over + TICKS_PER_SECOND));
@@ -567,7 +567,7 @@ test.describe("2.2 Player / 3 Presentation: game over after the last life", () =
     await playToTheEnd(page, run);
     const title = await pressOnClock(page, "Escape");
     expect(title.screen, title.label).toBe("title");
-    expect(title.label).toContain(`Snipes Web v${version}`);
+    expect(title.label).toContain(`Vermaze 82 v${version}`);
     expect(title.skill).toBe("A9");
     expect(title.best).toBe(run.score);
     // Another digit shows its own best, and Enter starts a game at the skill level shown.
@@ -597,8 +597,8 @@ test.describe("3 Presentation / 4.3 Game loop: pause", () => {
     test(`${pause} pauses: the game stops, even with an arrow key held, and ${resume} resumes it`, async ({
       page,
     }) => {
-      // A quiet seed: nothing moves in the view but the player (game.ts). From the start
-      // there are 6 open cells to the right of the player's footprint (2.10).
+      // A quiet seed: nothing moves in the view but the Vermazer (game.ts). From the start
+      // there are 6 open cells to the right of the Vermazer's footprint (2.10).
       const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
       expect((await shown(page)).screen).toBe("playing");
       const paused = await pressOnClock(page, pause);
@@ -615,7 +615,7 @@ test.describe("3 Presentation / 4.3 Game loop: pause", () => {
       await page.keyboard.up("ArrowRight");
       expect(
         await canvasHash(page),
-        "the player did not move after resuming",
+        "the Vermazer did not move after resuming",
       ).not.toBe(still);
       expect(errors).toEqual([]);
     });
@@ -625,14 +625,14 @@ test.describe("3 Presentation / 4.3 Game loop: pause", () => {
     page,
   }) => {
     test.setTimeout(120_000);
-    // A seed in which, with no key held, the player dies after 5 s and is out of play until
+    // A seed in which, with no key held, the Vermazer dies after 5 s and is out of play until
     // it comes back, with nothing drawn near it (game.ts). The game is paused a second before
     // the death, for five seconds.
     const sight = deathInSight();
     const errors = await openWithClock(page, `/?seed=${sight.seed}`);
     const floor = await floorPixel(page, CELL_PX);
     const drawn = async (): Promise<boolean> =>
-      (await pixelsIn(page, sight.player)).some((p) => p !== floor);
+      (await pixelsIn(page, sight.vermazer)).some((p) => p !== floor);
     const pauseAt = sight.died - TICKS_PER_SECOND;
     await page.clock.runFor(ms(pauseAt) - OPEN_MS);
     expect((await pressOnClock(page, "p")).screen).toBe("paused");
@@ -640,17 +640,19 @@ test.describe("3 Presentation / 4.3 Game loop: pause", () => {
     expect((await shown(page)).screen).toBe("paused");
     expect((await pressOnClock(page, "p")).screen).toBe("playing");
 
-    // Half a second later the player is still in play, as it was half a second before its
+    // Half a second later the Vermazer is still in play, as it was half a second before its
     // death.
     await page.clock.runFor(500);
-    expect(await drawn(), "the player was not drawn before its death").toBe(
+    expect(await drawn(), "the Vermazer was not drawn before its death").toBe(
       true,
     );
     expect((await shown(page)).lives).toBe(createGame(sight.seed).lives);
     // Halfway between its death and its return it is out of play, with one life fewer.
     const mid = (sight.died + sight.back) / 2;
     await page.clock.runFor(ms(mid - pauseAt) - 600);
-    expect(await drawn(), "the player was drawn while out of play").toBe(false);
+    expect(await drawn(), "the Vermazer was drawn while out of play").toBe(
+      false,
+    );
     expect((await shown(page)).lives).toBe(createGame(sight.seed).lives - 1);
     expect(errors).toEqual([]);
   });
@@ -676,25 +678,25 @@ test.describe("3 Presentation / 4.3 Game loop: pause", () => {
 // --- HUD ------------------------------------------------------------------------------------
 
 test.describe("3 Presentation: the HUD", () => {
-  test("shows the score, lives, skill level, hives left and enemies left at the start", async ({
+  test("shows the score, lives, skill level, nests left and enemies left at the start", async ({
     page,
   }) => {
     const seed = quietSeeds(1)[0];
     const game = createGame(seed);
     const errors = await openWithClock(page, `/?seed=${seed}`);
-    // No hive spawns in the first second of a game (WP 09), so no enemy is on the map yet.
+    // No nest spawns in the first second of a game (WP 09), so no enemy is on the map yet.
     expect(await shown(page)).toMatchObject({
       screen: "playing" satisfies Screen,
       score: 0,
       lives: game.lives,
       skill: "A1",
-      hives: game.hives.length,
+      nests: game.nests.length,
       enemies: 0,
     });
     expect(errors).toEqual([]);
   });
 
-  test("shows one life fewer once the player has died", async ({ page }) => {
+  test("shows one life fewer once the Vermazer has died", async ({ page }) => {
     test.setTimeout(120_000);
     const sight = deathInSight();
     const errors = await openWithClock(page, `/?seed=${sight.seed}`);
@@ -705,11 +707,11 @@ test.describe("3 Presentation: the HUD", () => {
     expect(errors).toEqual([]);
   });
 
-  test("shows the score, the hives left and the enemies left as the game goes on", async ({
+  test("shows the score, the nests left and the enemies left as the game goes on", async ({
     page,
   }) => {
     test.setTimeout(120_000);
-    const sight = hiveShotDown();
+    const sight = nestShotDown();
     const errors = await openTitleWithClock(page, `/?seed=${sight.seed}`);
     await page.keyboard.press("Enter");
     await page.keyboard.down(sight.key);
@@ -721,8 +723,8 @@ test.describe("3 Presentation: the HUD", () => {
       screen: "playing" satisfies Screen,
       score: sight.state.score,
       lives: sight.state.lives,
-      hives: sight.state.hives.length,
-      enemies: sight.state.snipes.length,
+      nests: sight.state.nests.length,
+      enemies: sight.state.mazerats.length,
     });
     expect(errors).toEqual([]);
   });

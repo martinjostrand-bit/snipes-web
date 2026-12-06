@@ -13,7 +13,7 @@ import { playOn as step } from "../play-on";
 
 // Spec 2.2, 2.4, 2.6, 2.8, 2.10, 4.3 and 9.1 WP 17: deadly (electrified) walls.
 //
-// - At the letters M to Z (2.6) the player dies on touching a wall. Touching is checked only
+// - At the letters M to Z (2.6) the Vermazer dies on touching a wall. Touching is checked only
 //   on a tick when its step is due: a direction is held (after opposite keys cancel, 2.8) and
 //   the wait after its last step is over (2.2: a step on the first tick a direction is held,
 //   then 2 ticks of waiting, 1 if Space was held at that step). On such a tick the held
@@ -21,10 +21,10 @@ import { playOn as step } from "../play-on";
 //   covers a wall cell, a diagonal whose diagonal position covers a wall cell, or a diagonal
 //   through a corner gap (both straight positions blocked, 2.1, 2.10). A diagonal with an open
 //   diagonal position and at least one open straight position is a plain step.
-// - A player that touches a wall dies on that tick in the player-move stage (2.4): it does not
-//   move, not even by a slide, so `state.player` stays where it stood; it loses one life
+// - A Vermazer that touches a wall dies on that tick in the Vermazer-move stage (2.4): it does not
+//   move, not even by a slide, so `state.vermazer` stays where it stood; it loses one life
 //   (`state.lives`) and is out of play at once (`state.respawn` above 0): no ghost is blocked
-//   by it or draws a burst chance, and it does not fire. Snipes and ghosts aim at where it
+//   by it or draws a burst chance, and it does not fire. Mazerats and ghosts aim at where it
 //   died, and it comes back 120 ticks after the death tick at the block farthest from there,
 //   as for any death (WP 11, WP 13).
 // - At A to L the slides of 2.2 apply unchanged and walls never kill.
@@ -32,24 +32,24 @@ import { playOn as step } from "../play-on";
 //   death.
 //
 // M1 has deadly walls and no other feature, and the same accuracy (3) as B1, which has no
-// feature at all; O1 is D1 (ghosts) with deadly walls. Tests place the player in a maze of
-// their own by copying a new game, as in the WP 06 and WP 15 tests. Snipes and ghosts are
+// feature at all; O1 is D1 (ghosts) with deadly walls. Tests place the Vermazer in a maze of
+// their own by copying a new game, as in the WP 06 and WP 15 tests. Mazerats and ghosts are
 // copies of ones that have just appeared, as in the WP 10 and WP 15 tests.
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
-type Snipe = GameState["snipes"][number];
+type Mazerat = GameState["mazerats"][number];
 type Ghost = GameState["ghosts"][number];
 type Shot = GameState["shots"][number];
 
-const PLAYER = 4; // the player's footprint is PLAYER x PLAYER cells (2.10)
-const RESPAWN_TICKS = 120; // 2.2: the player comes back 120 ticks after the tick it died on
+const VERMAZER = 4; // the Vermazer's footprint is VERMAZER x VERMAZER cells (2.10)
+const RESPAWN_TICKS = 120; // 2.2: the Vermazer comes back 120 ticks after the tick it died on
 const BLOCK_W = 16; // 2.10: a block is 16 x 12 cells
 const BLOCK_H = 12;
-const KEEP = 3 / 4; // a snipe's keep chance (2.4)
-const TURN = 1 / 4; // a snipe's random-turn chance (2.4)
+const KEEP = 3 / 4; // a Mazerat's keep chance (2.4)
+const TURN = 1 / 4; // a Mazerat's random-turn chance (2.4)
 const PATIENCE = 10 * 60 * 60; // ten minutes of ticks, the longest a test waits for a spawn
-const NEVER = Number.MAX_SAFE_INTEGER; // a hive's wait that never runs out
+const NEVER = Number.MAX_SAFE_INTEGER; // a nest's wait that never runs out
 
 const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 // Spec 2.6: the letters with deadly walls.
@@ -100,10 +100,10 @@ function where(p: Point): Point {
   return { x: p.x, y: p.y };
 }
 
-// Whether the player's footprint at p covers no wall, with wrap-around (2.10).
+// Whether the Vermazer's footprint at p covers no wall, with wrap-around (2.10).
 function fits(maze: Grid, p: Point): boolean {
-  for (let dy = 0; dy < PLAYER; dy++) {
-    for (let dx = 0; dx < PLAYER; dx++) {
+  for (let dy = 0; dy < VERMAZER; dy++) {
+    for (let dx = 0; dx < VERMAZER; dx++) {
       if (cellAt(maze, { x: p.x + dx, y: p.y + dy }) === "wall") return false;
     }
   }
@@ -114,50 +114,50 @@ function move([moveX, moveY]: Dir, fast = false): InputState {
   return { ...NO_INPUT, moveX, moveY, fast };
 }
 
-// Where the player is put in the field, and the cells of its footprint there: x and y from
+// Where the Vermazer is put in the field, and the cells of its footprint there: x and y from
 // 100 to 103.
 const P = { x: 100, y: 100 };
 
 // The wall cells, each next to the footprint at P, that a straight step from P in d runs into:
 // one cell of the row or column the step would add, away from the corners.
 function wallAhead([dx, dy]: Dir): Point {
-  if (dx === 1) return { x: P.x + PLAYER, y: P.y + 2 };
+  if (dx === 1) return { x: P.x + VERMAZER, y: P.y + 2 };
   if (dx === -1) return { x: P.x - 1, y: P.y + 1 };
-  if (dy === 1) return { x: P.x + 1, y: P.y + PLAYER };
+  if (dy === 1) return { x: P.x + 1, y: P.y + VERMAZER };
   return { x: P.x + 2, y: P.y - 1 };
 }
 
 // The row of wall cells along the side of the footprint at P that d's vertical part faces,
 // 30 cells either way.
 function wallRow(dy: number): Point[] {
-  const y = dy > 0 ? P.y + PLAYER : P.y - 1;
+  const y = dy > 0 ? P.y + VERMAZER : P.y - 1;
   return Array.from({ length: 61 }, (_, i) => ({ x: P.x - 30 + i, y }));
 }
 
 // The column of wall cells along the side of the footprint at P that d's horizontal part faces.
 function wallColumn(dx: number): Point[] {
-  const x = dx > 0 ? P.x + PLAYER : P.x - 1;
+  const x = dx > 0 ? P.x + VERMAZER : P.x - 1;
   return Array.from({ length: 61 }, (_, i) => ({ x, y: P.y - 30 + i }));
 }
 
 // The cell touching the footprint at P only at the corner a diagonal d heads for.
 function cornerCell([dx, dy]: Dir): Point {
   return {
-    x: dx > 0 ? P.x + PLAYER : P.x - 1,
-    y: dy > 0 ? P.y + PLAYER : P.y - 1,
+    x: dx > 0 ? P.x + VERMAZER : P.x - 1,
+    y: dy > 0 ? P.y + VERMAZER : P.y - 1,
   };
 }
 
 // The two cells that make a corner gap for a diagonal d from P: each blocks one straight
 // position on the way, and neither is in the diagonal position.
 function cornerGap([dx, dy]: Dir): Point[] {
-  const ahead = dx > 0 ? P.x + PLAYER : P.x - 1;
-  const below = dy > 0 ? P.y + PLAYER : P.y - 1;
+  const ahead = dx > 0 ? P.x + VERMAZER : P.x - 1;
+  const below = dy > 0 ? P.y + VERMAZER : P.y - 1;
   return [
     // In the horizontal position, in the row the diagonal leaves behind.
-    { x: ahead, y: dy > 0 ? P.y : P.y + PLAYER - 1 },
+    { x: ahead, y: dy > 0 ? P.y : P.y + VERMAZER - 1 },
     // In the vertical position, in the column the diagonal leaves behind.
-    { x: dx > 0 ? P.x : P.x + PLAYER - 1, y: below },
+    { x: dx > 0 ? P.x : P.x + VERMAZER - 1, y: below },
   ];
 }
 
@@ -214,8 +214,8 @@ function rngIn(...ranges: (readonly [number, number])[]): Rng {
 
 const ANY = [0, 1] as const;
 const TINY = [0, 1 / 4096] as const; // below every burst chance
-const FAILS_KEEP = [KEEP, 1] as const; // a snipe's keep chance fails (2.4)
-const FAILS_TURN = [TURN, 1] as const; // a snipe's random-turn chance fails (2.4)
+const FAILS_KEEP = [KEEP, 1] as const; // a Mazerat's keep chance fails (2.4)
+const FAILS_TURN = [TURN, 1] as const; // a Mazerat's random-turn chance fails (2.4)
 
 // --- Games ---------------------------------------------------------------------------------
 
@@ -235,27 +235,27 @@ interface Setup {
   readonly skill?: string;
   readonly walls?: readonly Point[];
   readonly maze?: Grid;
-  readonly player?: Point;
-  readonly snipes?: readonly Snipe[];
+  readonly vermazer?: Point;
+  readonly mazerats?: readonly Mazerat[];
   readonly ghosts?: readonly Ghost[];
-  readonly snipeShots?: readonly Shot[];
+  readonly mazeratShots?: readonly Shot[];
   readonly rng?: Rng;
 }
 
 // A game at `skill` (M1 if not given) in a 320 x 320 open field with the given walls (or in
-// `maze`), the player at P (or `player`), in play and free to step at once, and nothing else
+// `maze`), the Vermazer at P (or `vermazer`), in play and free to step at once, and nothing else
 // but what the setup names.
 function arena(setup: Setup): GameState {
   const g = game(1, setup.skill ?? "M1");
   return {
     ...g,
     maze: setup.maze ?? grid(320, 320, setup.walls ?? []),
-    player: { ...g.player, ...(setup.player ?? P) },
-    hives: [],
-    snipes: setup.snipes ?? [],
+    vermazer: { ...g.vermazer, ...(setup.vermazer ?? P) },
+    nests: [],
+    mazerats: setup.mazerats ?? [],
     ghosts: setup.ghosts ?? [],
     shots: [],
-    snipeShots: setup.snipeShots ?? [],
+    mazeratShots: setup.mazeratShots ?? [],
     rng: setup.rng ?? g.rng,
     respawn: 0,
   };
@@ -278,30 +278,30 @@ function run(state: GameState, n: number, input = NO_INPUT): GameState {
   return current;
 }
 
-// What a test checks of a tick: where the player is, its lives and whether it is in play.
+// What a test checks of a tick: where the Vermazer is, its lives and whether it is in play.
 function look(state: GameState) {
   return {
-    at: where(state.player),
+    at: where(state.vermazer),
     lives: state.lives,
     inPlay: state.respawn === 0,
   };
 }
 
-// The player killed by a wall on this tick, where it stood at `at`.
-function died(before: GameState, at: Point = before.player) {
+// The Vermazer killed by a wall on this tick, where it stood at `at`.
+function died(before: GameState, at: Point = before.vermazer) {
   return { at: where(at), lives: before.lives - 1, inPlay: false };
 }
 
-// The player alive and in play at `at`.
+// The Vermazer alive and in play at `at`.
 function alive(before: GameState, at: Point) {
   return { at: where(at), lives: before.lives, inPlay: true };
 }
 
-let snipeTemplate: Snipe | undefined;
+let mazeratTemplate: Mazerat | undefined;
 
-// A snipe that has just appeared, spawned by a lone hive in an open room.
-function newSnipe(): Snipe {
-  if (snipeTemplate !== undefined) return snipeTemplate;
+// A Mazerat that has just appeared, spawned by a lone nest in an open room.
+function newMazerat(): Mazerat {
+  if (mazeratTemplate !== undefined) return mazeratTemplate;
   const room = createGrid(64, 48, ({ x, y }) =>
     x === 0 || y === 0 ? "wall" : "open",
   );
@@ -309,48 +309,48 @@ function newSnipe(): Snipe {
   let state: GameState = {
     ...g,
     maze: room,
-    player: { ...g.player, x: 4, y: 4 },
-    hives: [{ ...g.hives[0], x: 40, y: 30, hits: 0 }],
-    snipes: [],
+    vermazer: { ...g.vermazer, x: 4, y: 4 },
+    nests: [{ ...g.nests[0], x: 40, y: 30, hits: 0 }],
+    mazerats: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
-  for (let t = 0; t < PATIENCE && state.snipes.length === 0; t++) {
+  for (let t = 0; t < PATIENCE && state.mazerats.length === 0; t++) {
     state = step(state, NO_INPUT);
   }
-  if (state.snipes.length === 0) throw new Error("No snipe appeared");
-  snipeTemplate = state.snipes[0];
-  return snipeTemplate;
+  if (state.mazerats.length === 0) throw new Error("No Mazerat appeared");
+  mazeratTemplate = state.mazerats[0];
+  return mazeratTemplate;
 }
 
-// A snipe at `p` going d, that takes its first step on the next tick.
-function snipe(p: Point, [dx, dy]: Dir): Snipe {
-  return { ...newSnipe(), x: p.x, y: p.y, dx, dy, turn: 1 };
+// A Mazerat at `p` going d, that takes its first step on the next tick.
+function mazerat(p: Point, [dx, dy]: Dir): Mazerat {
+  return { ...newMazerat(), x: p.x, y: p.y, dx, dy, turn: 1 };
 }
 
 let ghostTemplate: Ghost | undefined;
 
-// A ghost that appeared from a snipe hit on its spear half at D1, two ticks later, so that it
+// A ghost that appeared from a Mazerat hit on its spear half at D1, two ticks later, so that it
 // steps on the next tick (2.4).
 function readyGhost(): Ghost {
   if (ghostTemplate !== undefined) return ghostTemplate;
   const G = { x: 150, y: 150 };
   const g = game(1, "D1");
-  // A snipe going right faces left; its right half, its spear half, is under a player's shot.
+  // A Mazerat going right faces left; its right half, its spear half, is under a Vermazer's shot.
   let state: GameState = {
     ...g,
     maze: grid(320, 320),
-    player: { ...g.player, x: 20, y: 20 },
-    hives: [{ ...g.hives[0], x: 250, y: 250, hits: 0, wait: NEVER }],
-    snipes: [snipe(G, RIGHT)],
+    vermazer: { ...g.vermazer, x: 20, y: 20 },
+    nests: [{ ...g.nests[0], x: 250, y: 250, hits: 0, wait: NEVER }],
+    mazerats: [mazerat(G, RIGHT)],
     ghosts: [],
     shots: [{ x: G.x + 2, y: G.y, dx: 0, dy: 1 }],
-    snipeShots: [],
+    mazeratShots: [],
     respawn: 0,
   };
   state = step(state, NO_INPUT);
   if (state.ghosts.length !== 1) {
-    throw new Error("No ghost appeared from a hit on a snipe's spear half");
+    throw new Error("No ghost appeared from a hit on a Mazerat's spear half");
   }
   state = run(state, 2);
   ghostTemplate = state.ghosts[0];
@@ -368,12 +368,12 @@ function lookGhost(g: Ghost) {
 
 // ===========================================================================================
 
-describe("2.2 Player / 2.10 Sizes: a straight step into a wall kills with deadly walls on", () => {
+describe("2.2 Vermazer / 2.10 Sizes: a straight step into a wall kills with deadly walls on", () => {
   it.each(STRAIGHTS)(
     "dies where it stands on stepping %s into a wall, losing one life",
     (_name, d) => {
       const state = arena({ walls: [wallAhead(d)] });
-      // Guard: the wall is in the position the step would take, not in the player's.
+      // Guard: the wall is in the position the step would take, not in the Vermazer's.
       expect(fits(state.maze, P)).toBe(true);
       expect(fits(state.maze, plus(P, d))).toBe(false);
       const after = step(state, move(d));
@@ -393,8 +393,8 @@ describe("2.2 Player / 2.10 Sizes: a straight step into a wall kills with deadly
       // The cell at the far end of the row or column the step would add.
       const wall =
         dx !== 0
-          ? { x: dx > 0 ? P.x + PLAYER : P.x - 1, y: P.y + PLAYER - 1 }
-          : { x: P.x + PLAYER - 1, y: dy > 0 ? P.y + PLAYER : P.y - 1 };
+          ? { x: dx > 0 ? P.x + VERMAZER : P.x - 1, y: P.y + VERMAZER - 1 }
+          : { x: P.x + VERMAZER - 1, y: dy > 0 ? P.y + VERMAZER : P.y - 1 };
       const state = arena({ walls: [wall] });
       expect(look(step(state, move([dx, dy])))).toEqual(died(state));
     },
@@ -414,20 +414,20 @@ describe("2.2 Player / 2.10 Sizes: a straight step into a wall kills with deadly
     // The footprint covers columns 316 to 319; the wall is in column 0.
     const state = arena({
       walls: [{ x: 0, y: 30 }],
-      player: { x: 316, y: 28 },
+      vermazer: { x: 316, y: 28 },
     });
     expect(look(step(state, move(RIGHT)))).toEqual(
       died(state, { x: 316, y: 28 }),
     );
     // Guard: without the wall the step wraps to column 317.
-    const open = arena({ player: { x: 316, y: 28 } });
+    const open = arena({ vermazer: { x: 316, y: 28 } });
     expect(look(step(open, move(RIGHT)))).toEqual(
       alive(open, { x: 317, y: 28 }),
     );
   });
 });
 
-describe("2.2 Player / 2.10 Sizes: a diagonal into a wall kills with deadly walls on, with no slide", () => {
+describe("2.2 Vermazer / 2.10 Sizes: a diagonal into a wall kills with deadly walls on, with no slide", () => {
   it.each(DIAGONALS)(
     "dies going %s along a wall where it would slide sideways with deadly walls off",
     (_name, d) => {
@@ -502,7 +502,7 @@ describe("2.2 Player / 2.10 Sizes: a diagonal into a wall kills with deadly wall
       // keeping its column, then goes diagonally.
       const g = game(1, "M1");
       const maze = g.maze;
-      let at = where(g.player);
+      let at = where(g.vermazer);
       for (let n = 0; fits(maze, plus(at, [0, d[1]])); n++) {
         if (n > maze.height) throw new Error("No wall in the start column");
         at = plus(at, [0, d[1]]);
@@ -511,15 +511,15 @@ describe("2.2 Player / 2.10 Sizes: a diagonal into a wall kills with deadly wall
       // deadly walls off it would slide.
       expect(fits(maze, plus(at, d))).toBe(false);
       expect(fits(maze, plus(at, [d[0], 0]))).toBe(true);
-      const on = arena({ maze, player: at });
+      const on = arena({ maze, vermazer: at });
       expect(look(step(on, move(d)))).toEqual(died(on, at));
-      const off = arena({ skill: "B1", maze, player: at });
+      const off = arena({ skill: "B1", maze, vermazer: at });
       expect(look(step(off, move(d)))).toEqual(alive(off, plus(at, [d[0], 0])));
     },
   );
 });
 
-describe("2.2 Player / 2.10 Sizes: a diagonal with an open diagonal position is a plain step", () => {
+describe("2.2 Vermazer / 2.10 Sizes: a diagonal with an open diagonal position is a plain step", () => {
   it.each(DIAGONALS)(
     "moves %s and lives when only the horizontal straight position is blocked",
     (_name, d) => {
@@ -545,19 +545,19 @@ describe("2.2 Player / 2.10 Sizes: a diagonal with an open diagonal position is 
 
   it("passing along a wall is not touching it", () => {
     // A wall row right under the footprint and a wall column further on: walking right along
-    // the row for 10 steps neither kills nor stops the player.
+    // the row for 10 steps neither kills nor stops the Vermazer.
     const state = arena({ walls: wallRow(1) });
     const after = ticks(state, move(RIGHT), 30);
     for (const [t, s] of after.entries()) {
       expect(s.lives, `tick ${t + 1}`).toBe(state.lives);
       expect(s.respawn, `tick ${t + 1}`).toBe(0);
     }
-    expect(where(after[29].player)).toEqual({ x: P.x + 10, y: P.y });
+    expect(where(after[29].vermazer)).toEqual({ x: P.x + 10, y: P.y });
   });
 
   it("walking straight up to a wall kills only on the step into it", () => {
     // Four steps of room to the right, then a wall.
-    const state = arena({ walls: [{ x: P.x + PLAYER + 4, y: P.y + 1 }] });
+    const state = arena({ walls: [{ x: P.x + VERMAZER + 4, y: P.y + 1 }] });
     const after = ticks(state, move(RIGHT), 13);
     // Steps on ticks 1, 4, 7 and 10, all alive; the next step, due on tick 13, kills.
     for (let t = 1; t <= 12; t++) {
@@ -569,7 +569,7 @@ describe("2.2 Player / 2.10 Sizes: a diagonal with an open diagonal position is 
   });
 });
 
-describe("2.2 Player: touching is checked only when a step is due", () => {
+describe("2.2 Vermazer: touching is checked only when a step is due", () => {
   // One step of room to the right, then a wall column.
   const walls = wallColumn(1).map((c) => ({ x: c.x + 1, y: c.y }));
 
@@ -704,7 +704,7 @@ describe("2.6 Skill level: deadly walls only at M to Z", () => {
   });
 
   it.each(SAFE)(
-    "a step into a wall does not kill at %s: the player stays put",
+    "a step into a wall does not kill at %s: the Vermazer stays put",
     (letter) => {
       const state = arena({ skill: `${letter}1`, walls: [wallAhead(RIGHT)] });
       for (const [t, s] of ticks(state, move(RIGHT), 10).entries()) {
@@ -742,7 +742,7 @@ describe("2.6 Skill level: deadly walls only at M to Z", () => {
   );
 });
 
-describe("2.2 Player / 2.4 Order within a tick: a player killed by a deadly wall", () => {
+describe("2.2 Vermazer / 2.4 Order within a tick: a Vermazer killed by a deadly wall", () => {
   it("is out of play from the death tick and comes back on the 120th tick after it", () => {
     const state = arena({ walls: [wallAhead(RIGHT)] });
     let s = step(state, move(RIGHT));
@@ -764,11 +764,11 @@ describe("2.2 Player / 2.4 Order within a tick: a player killed by a deadly wall
     expect(look(after)).toEqual(died(state));
   });
 
-  it("loses only one life when a snipe's shot also hits it on that tick", () => {
-    // The shot covers the player's footprint already, so it hits in the first stage (2.5).
+  it("loses only one life when a Mazerat's shot also hits it on that tick", () => {
+    // The shot covers the Vermazer's footprint already, so it hits in the first stage (2.5).
     const state = arena({
       walls: [wallAhead(RIGHT)],
-      snipeShots: [{ x: P.x + 1, y: P.y + 1, dx: 1, dy: 0 }],
+      mazeratShots: [{ x: P.x + 1, y: P.y + 1, dx: 1, dy: 0 }],
     });
     const after = step(state, move(RIGHT));
     expect(look(after)).toEqual(died(state));
@@ -787,12 +787,12 @@ describe("2.2 Player / 2.4 Order within a tick: a player killed by a deadly wall
     expect(off.shots[0]).toMatchObject({ dx: -1, dy: 0 });
   });
 
-  // The player at P, a ghost two cells up and left of it (2.4): toward the player P is
-  // down-right, X = Y = 1, and one step in P overlaps the player.
+  // The Vermazer at P, a ghost two cells up and left of it (2.4): toward the Vermazer P is
+  // down-right, X = Y = 1, and one step in P overlaps the Vermazer.
   const GA = { x: P.x - 2, y: P.y - 2 };
 
   it("blocks no ghost on that tick", () => {
-    // A ghost in straight mode going down-right, onto the footprint where the player died.
+    // A ghost in straight mode going down-right, onto the footprint where the Vermazer died.
     const state = arena({
       skill: "O1",
       walls: [wallAhead(RIGHT)],
@@ -804,7 +804,7 @@ describe("2.2 Player / 2.4 Order within a tick: a player killed by a deadly wall
     expect(after.ghosts.map(lookGhost)).toEqual([
       { ...plus(GA, DOWN_RIGHT), dx: 1, dy: 1 },
     ]);
-    // Guard: with the player in play the same ghost is blocked and turns one-eighth
+    // Guard: with the Vermazer in play the same ghost is blocked and turns one-eighth
     // clockwise, down.
     const guard = step(state, NO_INPUT);
     expect(guard.ghosts.map(lookGhost)).toEqual([
@@ -814,7 +814,7 @@ describe("2.2 Player / 2.4 Order within a tick: a player killed by a deadly wall
 
   it("causes no ghost's burst draw on that tick", () => {
     // Out of play, the ghost takes its side step (Y = 1, P down-right: right) toward where
-    // the player died, with no draw.
+    // the Vermazer died, with no draw.
     const state = arena({
       skill: "O1",
       walls: [wallAhead(RIGHT)],
@@ -827,15 +827,15 @@ describe("2.2 Player / 2.4 Order within a tick: a player killed by a deadly wall
       { ...plus(GA, RIGHT), dx: 1, dy: 0 },
     ]);
     expect(drawsUsed(state.rng, after.rng)).toBe(0);
-    // Guard: with the player in play the ghost draws its burst chance and bursts.
+    // Guard: with the Vermazer in play the ghost draws its burst chance and bursts.
     const guard = step(state, NO_INPUT);
     expect(guard.ghosts).toEqual([]);
     expect(guard.lives).toBe(state.lives - 1);
     expect(drawsUsed(state.rng, guard.rng)).toBe(1);
   });
 
-  // Along a wall below, down-right kills where the player stood, at P; with deadly walls off
-  // the player slides right, to P + (1, 0).
+  // Along a wall below, down-right kills where the Vermazer stood, at P; with deadly walls off
+  // the Vermazer slides right, to P + (1, 0).
   const below = wallRow(1);
 
   it("is where the ghosts aim on that tick, not where a slide would have taken it", () => {
@@ -853,7 +853,7 @@ describe("2.2 Player / 2.4 Order within a tick: a player killed by a deadly wall
     expect(dead.ghosts.map(lookGhost)).toEqual([
       { ...plus(at, LEFT), dx: -1, dy: 0 },
     ]);
-    // Guard: with deadly walls off (D1) the player slides and the ghost goes down.
+    // Guard: with deadly walls off (D1) the Vermazer slides and the ghost goes down.
     const off = arena({ skill: "D1", walls: below, ghosts: [ghost(at, LEFT)] });
     const slid = step(off, move(DOWN_RIGHT));
     expect(look(slid)).toEqual(alive(off, plus(P, RIGHT)));
@@ -862,29 +862,29 @@ describe("2.2 Player / 2.4 Order within a tick: a player killed by a deadly wall
     ]);
   });
 
-  it("is where the snipes aim on that tick, not where a slide would have taken it", () => {
-    // A snipe 1 column left of P and 20 rows up whose keep and random-turn chances fail, so
-    // it takes the direction to the player (2.4): toward P, |dx| < 2, so down; toward
+  it("is where the Mazerats aim on that tick, not where a slide would have taken it", () => {
+    // A Mazerat 1 column left of P and 20 rows up whose keep and random-turn chances fail, so
+    // it takes the direction to the Vermazer (2.4): toward P, |dx| < 2, so down; toward
     // P + (1, 0), down-right.
     const at = { x: P.x - 1, y: P.y - 20 };
     const rng = rngIn(FAILS_KEEP, FAILS_TURN, ANY, ANY);
-    const on = arena({ walls: below, snipes: [snipe(at, LEFT)], rng });
+    const on = arena({ walls: below, mazerats: [mazerat(at, LEFT)], rng });
     const dead = step(on, move(DOWN_RIGHT));
     expect(look(dead)).toEqual(died(on));
     expect(
-      dead.snipes.map((s) => ({ x: s.x, y: s.y, dx: s.dx, dy: s.dy })),
+      dead.mazerats.map((s) => ({ x: s.x, y: s.y, dx: s.dx, dy: s.dy })),
     ).toEqual([{ ...plus(at, DOWN), dx: 0, dy: 1 }]);
-    // Guard: with deadly walls off (B1, the same accuracy) the snipe goes down-right.
+    // Guard: with deadly walls off (B1, the same accuracy) the Mazerat goes down-right.
     const off = arena({
       skill: "B1",
       walls: below,
-      snipes: [snipe(at, LEFT)],
+      mazerats: [mazerat(at, LEFT)],
       rng,
     });
     const slid = step(off, move(DOWN_RIGHT));
     expect(look(slid)).toEqual(alive(off, plus(P, RIGHT)));
     expect(
-      slid.snipes.map((s) => ({ x: s.x, y: s.y, dx: s.dx, dy: s.dy })),
+      slid.mazerats.map((s) => ({ x: s.x, y: s.y, dx: s.dx, dy: s.dy })),
     ).toEqual([{ ...plus(at, DOWN_RIGHT), dx: 1, dy: 1 }]);
   });
 });
@@ -894,28 +894,28 @@ describe("2.2 Player / 2.4 Order within a tick: a player killed by a deadly wall
 function seedWithLeftWall(): number {
   for (let seed = 1; seed < 1000; seed++) {
     const g = game(seed, "M1");
-    const { x, y } = g.player;
+    const { x, y } = g.vermazer;
     const line = x - 6; // 2.10: 5 open cells between the wall line and the footprint
-    for (let dy = 0; dy < PLAYER; dy++) {
+    for (let dy = 0; dy < VERMAZER; dy++) {
       if (cellAt(g.maze, { x: line, y: y + dy }) === "wall") return seed;
     }
   }
   throw new Error("No seed with a wall left of the start");
 }
 
-describe("2.2 Player: dying on a deadly wall in a generated maze, and coming back", () => {
+describe("2.2 Vermazer: dying on a deadly wall in a generated maze, and coming back", () => {
   it("walks to the wall, dies where it stood, comes back farthest from there, and moves at once with the key still held", () => {
     const seed = seedWithLeftWall();
     const g = game(seed, "M1");
     const state: GameState = {
       ...g,
-      hives: [],
-      snipes: [],
+      nests: [],
+      mazerats: [],
       ghosts: [],
       shots: [],
-      snipeShots: [],
+      mazeratShots: [],
     };
-    const start = where(g.player);
+    const start = where(g.vermazer);
     const left = move(LEFT);
     const after = ticks(state, left, 16 + RESPAWN_TICKS + 1);
     // Steps on ticks 1, 4, 7, 10 and 13; tick 16 is due and touches the wall line.
@@ -950,18 +950,18 @@ describe("2.2 Player: dying on a deadly wall in a generated maze, and coming bac
       const g = game(seed, "M1");
       const state: GameState = {
         ...g,
-        hives: [],
-        snipes: [],
+        nests: [],
+        mazerats: [],
         ghosts: [],
         shots: [],
-        snipeShots: [],
+        mazeratShots: [],
         respawn: 1,
       };
       // It comes back on this tick, holding the key already.
       const back = step(state, move(d));
       expect(back.respawn).toBe(0);
       const next = step(back, move(d));
-      expect(look(next)).toEqual(alive(back, plus(back.player, d)));
+      expect(look(next)).toEqual(alive(back, plus(back.vermazer, d)));
     },
   );
 
@@ -970,14 +970,14 @@ describe("2.2 Player: dying on a deadly wall in a generated maze, and coming bac
     const g = game(seed, "B1");
     const state: GameState = {
       ...g,
-      hives: [],
-      snipes: [],
+      nests: [],
+      mazerats: [],
       ghosts: [],
       shots: [],
-      snipeShots: [],
+      mazeratShots: [],
     };
     const after = ticks(state, move(LEFT), 60);
-    const wall = { x: g.player.x - 5, y: g.player.y };
+    const wall = { x: g.vermazer.x - 5, y: g.vermazer.y };
     for (let t = 12; t < 60; t++) {
       expect(look(after[t]), `tick ${t + 1}`).toEqual(alive(state, wall));
     }

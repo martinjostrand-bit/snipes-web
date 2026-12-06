@@ -8,7 +8,7 @@ import { createGame } from "../../src/core/state";
 // grid of square character cells. `generateMaze(seed)` gives the 256 x 240 maze for a seed:
 // 16 x 20 blocks of 16 x 12 cells, each 15 x 11 open cells with a 1-cell wall on its left and
 // top side where the maze has one. The same seed always gives the same maze, and every
-// position where the player's 4 x 4 footprint fits is reachable from every other.
+// position where the Vermazer's 4 x 4 footprint fits is reachable from every other.
 //
 // Where the block grid starts is not fixed by the spec, so the tests find it: the column and
 // row (modulo 16 and 12) of the vertical and horizontal wall lines, called the lattice here.
@@ -19,7 +19,7 @@ const BLOCK_W = 16;
 const BLOCK_H = 12;
 const BLOCKS_X = WIDTH / BLOCK_W; // 16
 const BLOCKS_Y = HEIGHT / BLOCK_H; // 20
-const PLAYER = 4; // the player's footprint is 4 x 4 cells
+const VERMAZER = 4; // the Vermazer's footprint is 4 x 4 cells
 const SEED_COUNT = 1000;
 // Generating and checking 1,000 full-size mazes takes a few seconds.
 const SLOW = 120_000;
@@ -199,7 +199,7 @@ function footprintFits(walls: Uint8Array): Uint8Array {
   for (let y = 0; y < HEIGHT; y++) {
     for (let x = 0; x < WIDTH; x++) {
       let open = 1;
-      for (let k = 0; k < PLAYER; k++) {
+      for (let k = 0; k < VERMAZER; k++) {
         if (walls[y * WIDTH + ((x + k) % WIDTH)] === 1) open = 0;
       }
       run[y * WIDTH + x] = open;
@@ -209,7 +209,7 @@ function footprintFits(walls: Uint8Array): Uint8Array {
   for (let y = 0; y < HEIGHT; y++) {
     for (let x = 0; x < WIDTH; x++) {
       let open = 1;
-      for (let k = 0; k < PLAYER; k++) {
+      for (let k = 0; k < VERMAZER; k++) {
         if (run[((y + k) % HEIGHT) * WIDTH + x] === 0) open = 0;
       }
       fit[y * WIDTH + x] = open;
@@ -293,8 +293,8 @@ function analyse(seed: number, maze: Grid): Analysis {
   for (let y = 0; y < HEIGHT; y++) {
     for (let x = 0; x < WIDTH; x++) {
       if (fit[y * WIDTH + x] !== 1) continue;
-      if (x > WIDTH - PLAYER) crossesLeftRight = true;
-      if (y > HEIGHT - PLAYER) crossesTopBottom = true;
+      if (x > WIDTH - VERMAZER) crossesLeftRight = true;
+      if (y > HEIGHT - VERMAZER) crossesTopBottom = true;
     }
   }
   return {
@@ -435,7 +435,7 @@ describe("2.10 Sizes: every footprint position is reachable (2.1, 6.2)", () => {
   );
 
   it(
-    "has room for the player's footprint in every block",
+    "has room for the Vermazer's footprint in every block",
     () => {
       // 15 x 11 open cells hold the 4 x 4 footprint at 12 x 8 positions, in all 320 blocks.
       const cramped = manyMazes()
@@ -448,10 +448,10 @@ describe("2.10 Sizes: every footprint position is reachable (2.1, 6.2)", () => {
 });
 
 describe("2.1 Maze: wraps around at all four edges", () => {
-  // A maze sealed by a wall along an edge would never let anything wrap. The player's
+  // A maze sealed by a wall along an edge would never let anything wrap. The Vermazer's
   // footprint must fit somewhere across the left/right edge and across the top/bottom edge.
   it(
-    `has a passage for the player across the left and right edges for ${SEED_COUNT} seeds`,
+    `has a passage for the Vermazer across the left and right edges for ${SEED_COUNT} seeds`,
     () => {
       const sealed = manyMazes()
         .filter(({ crossesLeftRight }) => !crossesLeftRight)
@@ -462,7 +462,7 @@ describe("2.1 Maze: wraps around at all four edges", () => {
   );
 
   it(
-    `has a passage for the player across the top and bottom edges for ${SEED_COUNT} seeds`,
+    `has a passage for the Vermazer across the top and bottom edges for ${SEED_COUNT} seeds`,
     () => {
       const sealed = manyMazes()
         .filter(({ crossesTopBottom }) => !crossesTopBottom)
@@ -473,18 +473,18 @@ describe("2.1 Maze: wraps around at all four edges", () => {
   );
 });
 
-describe("2.10 Sizes: the player starts near the middle of a block", () => {
+describe("2.10 Sizes: the Vermazer starts near the middle of a block", () => {
   // 5 open cells between the footprint and the block's left wall line and 3 above it; so 6 on
   // the right and 4 below.
   it.each([0, 1, 42, 123456789, 2 ** 31, 2 ** 32 - 1])(
     "starts 5 cells from the left wall and 3 from the top wall (seed %d)",
     (seed) => {
-      const { maze, player } = createGame(seed);
+      const { maze, vermazer } = createGame(seed);
       const { lattice } = shapeOf(maze);
       expect(lattice).toBeDefined();
       if (!lattice) return;
-      const fromLeft = mod(player.x - lattice.ox, BLOCK_W) - 1;
-      const fromTop = mod(player.y - lattice.oy, BLOCK_H) - 1;
+      const fromLeft = mod(vermazer.x - lattice.ox, BLOCK_W) - 1;
+      const fromTop = mod(vermazer.y - lattice.oy, BLOCK_H) - 1;
       expect({ fromLeft, fromTop }).toEqual({ fromLeft: 5, fromTop: 3 });
     },
   );

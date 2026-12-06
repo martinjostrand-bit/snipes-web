@@ -10,10 +10,10 @@ import {
 // Spec 2.7 (WP 13): these tests go on after a level is cleared; see play-on.ts.
 import { playOn as step } from "../play-on";
 
-// Spec 2.4 (v0.25) and 9.1 WP 16c: snipes aim and wait as in the original.
+// Spec 2.4 (v0.25) and 9.1 WP 16c: Mazerats aim and wait as in the original.
 //
-// - Firing: after each step, from its new position, a snipe finds its firing direction F from
-//   P, the direction to the player, and d, its own direction, with X = floor(|dx| / 2) and
+// - Firing: after each step, from its new position, a Mazerat finds its firing direction F from
+//   P, the direction to the Vermazer, and d, its own direction, with X = floor(|dx| / 2) and
 //   Y = floor(|dy| / 2):
 //   1. If P = d: F = d when d is straight, or when d is diagonal and |(|dx| - |dy|)| < 4; else
 //      there is no F. Rules 2 and 3 apply only when P != d.
@@ -24,27 +24,27 @@ import { playOn as step } from "../play-on";
 //   With no F it draws nothing. With F, if s = floor(D / 2^(accuracy + 1)) <= 10, it draws
 //   the fire chance, 1 / 2^(s + 1), once; on success its shot appears just outside its
 //   footprint in direction F, and its own direction does not change.
-// - With all 8 directions blocked, a snipe stays put with the direction it started trying
+// - With all 8 directions blocked, a Mazerat stays put with the direction it started trying
 //   from and waits 10 ticks; so does a ghost (tests/unit/ghosts.test.ts).
-// - A snipe waits 13 ticks after a diagonal step taken on the keep chance (sub-step 1), and 10
+// - A Mazerat waits 13 ticks after a diagonal step taken on the keep chance (sub-step 1), and 10
 //   after any other step, a diagonal one in sub-step 2 included.
 //
-// As in tests/unit/snipes.test.ts: `state.snipes` holds the snipes with their position, their
-// direction (`dx`, `dy`) and turning sense `turn`; anything else a snipe holds is copied from a
-// snipe that has just appeared, so a copy takes its first step on the next tick. Each random
+// As in tests/unit/mazerats.test.ts: `state.mazerats` holds the Mazerats with their position, their
+// direction (`dx`, `dy`) and turning sense `turn`; anything else a Mazerat holds is copied from a
+// Mazerat that has just appeared, so a copy takes its first step on the next tick. Each random
 // draw is one `nextFloat` from `state.rng`; the tests choose a PRNG state whose next values
 // are what a case needs, and count the draws a tick used. A shot is compared by its position
 // and direction only. Every case is at letter A (accuracy 2: s = floor(D / 8)).
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
-type Snipe = GameState["snipes"][number];
-type Shot = GameState["snipeShots"][number];
-type Turn = Snipe["turn"];
+type Mazerat = GameState["mazerats"][number];
+type Shot = GameState["mazeratShots"][number];
+type Turn = Mazerat["turn"];
 
 const SHOT = 2; // a shot's footprint is SHOT x SHOT cells (2.10)
-const SNIPE_W = 4; // a snipe's footprint is SNIPE_W x SNIPE_H cells (2.10)
-const SNIPE_H = 2;
+const MAZERAT_W = 4; // a Mazerat's footprint is MAZERAT_W x MAZERAT_H cells (2.10)
+const MAZERAT_H = 2;
 const KEEP = 3 / 4; // the keep chance (2.4)
 const RANDOM_TURN = 1 / 4; // the random-turn chance (2.4)
 const PATIENCE = 10 * 60 * 60; // ten minutes of ticks, the longest a test waits for a spawn
@@ -120,13 +120,13 @@ function bare(s: Shot): Shot {
   return { x: s.x, y: s.y, dx: s.dx, dy: s.dy };
 }
 
-// Spec 2.4: where a snipe at p firing F puts its shot: just outside its footprint, over its
+// Spec 2.4: where a Mazerat at p firing F puts its shot: just outside its footprint, over its
 // middle two columns straight up or down, over its two rows straight left or right, touching
 // the matching corner diagonally.
 function shotFrom(p: Point, [dx, dy]: Dir): Shot {
   return {
-    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + SNIPE_W : p.x + 1,
-    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + SNIPE_H : p.y,
+    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + MAZERAT_W : p.x + 1,
+    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + MAZERAT_H : p.y,
     dx,
     dy,
   };
@@ -186,15 +186,15 @@ function rngIn(...ranges: (readonly [number, number])[]): Rng {
 const KEEPS = [0, KEEP] as const; // the keep chance succeeds
 const LEAVES = [KEEP, 1] as const; // it fails
 const RANDOMLY = [0, RANDOM_TURN] as const; // the random-turn chance succeeds
-const TOWARD = [RANDOM_TURN, 1] as const; // it fails: the direction to the player
+const TOWARD = [RANDOM_TURN, 1] as const; // it fails: the direction to the Vermazer
 const SURE = [0, 1 / 4096] as const; // below every fire chance 2.4 can give
 
 // --- Games ---------------------------------------------------------------------------------
 
-let template: Snipe | undefined;
+let template: Mazerat | undefined;
 
-// A snipe that has just appeared, spawned by a lone hive in an open room.
-function newSnipe(): Snipe {
+// A Mazerat that has just appeared, spawned by a lone nest in an open room.
+function newMazerat(): Mazerat {
   if (template !== undefined) return template;
   const room = createGrid(64, 48, ({ x, y }) =>
     x === 0 || y === 0 ? "wall" : "open",
@@ -203,52 +203,52 @@ function newSnipe(): Snipe {
   let state: GameState = {
     ...g,
     maze: room,
-    player: { ...g.player, x: 4, y: 4 },
-    hives: [{ ...g.hives[0], x: 40, y: 30, hits: 0 }],
-    snipes: [],
+    vermazer: { ...g.vermazer, x: 4, y: 4 },
+    nests: [{ ...g.nests[0], x: 40, y: 30, hits: 0 }],
+    mazerats: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
-  for (let t = 0; t < PATIENCE && state.snipes.length === 0; t++) {
+  for (let t = 0; t < PATIENCE && state.mazerats.length === 0; t++) {
     state = step(state, NO_INPUT);
   }
-  if (state.snipes.length === 0) throw new Error("No snipe appeared");
-  template = state.snipes[0];
+  if (state.mazerats.length === 0) throw new Error("No Mazerat appeared");
+  template = state.mazerats[0];
   return template;
 }
 
-// A snipe at `p` going d, that takes its first step on the next tick.
-function snipe(p: Point, d: Dir, turn: Turn = 1): Snipe {
-  return { ...newSnipe(), x: p.x, y: p.y, dx: d[0], dy: d[1], turn };
+// A Mazerat at `p` going d, that takes its first step on the next tick.
+function mazerat(p: Point, d: Dir, turn: Turn = 1): Mazerat {
+  return { ...newMazerat(), x: p.x, y: p.y, dx: d[0], dy: d[1], turn };
 }
 
 const field = grid(320, 320);
-// The snipe starts at S; kept on course, it ends its step at S + d.
+// The Mazerat starts at S; kept on course, it ends its step at S + d.
 const S = { x: 150, y: 150 };
 
-// A game at A1 in `maze` with the player at `player` and only the given snipes.
+// A game at A1 in `maze` with the Vermazer at `vermazer` and only the given Mazerats.
 function arena(
   maze: Grid,
-  player: Point,
-  snipes: readonly Snipe[],
+  vermazer: Point,
+  mazerats: readonly Mazerat[],
   rng: Rng,
 ): GameState {
   const game = createGame(1, "A1");
   return {
     ...game,
     maze,
-    player: { ...game.player, x: player.x, y: player.y },
-    hives: [],
-    snipes,
+    vermazer: { ...game.vermazer, x: vermazer.x, y: vermazer.y },
+    nests: [],
+    mazerats,
     ghosts: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
     rng,
   };
 }
 
 interface Aim {
-  /** Where the snipe is after its step, and its direction. */
+  /** Where the Mazerat is after its step, and its direction. */
   readonly at: Point;
   readonly dir: Dir;
   /** The shots after the tick, by position and direction. */
@@ -257,8 +257,8 @@ interface Aim {
   readonly draws: number;
 }
 
-// The snipe at S going d keeps on course one cell (the keep chance, 2.4) with the player at
-// (dx, dy) from where the snipe ends its step; `fire` is the range of the next draw, the fire
+// The Mazerat at S going d keeps on course one cell (the keep chance, 2.4) with the Vermazer at
+// (dx, dy) from where the Mazerat ends its step; `fire` is the range of the next draw, the fire
 // chance if there is one.
 function aim(
   d: Dir,
@@ -269,19 +269,19 @@ function aim(
   const end = plus(S, d);
   const rng = rngIn(KEEPS, fire);
   const after = step(
-    arena(field, { x: end.x + dx, y: end.y + dy }, [snipe(S, d)], rng),
+    arena(field, { x: end.x + dx, y: end.y + dy }, [mazerat(S, d)], rng),
     NO_INPUT,
   );
-  const s = after.snipes[0];
+  const s = after.mazerats[0];
   return {
     at: where(s),
     dir: dirOf(s),
-    shots: after.snipeShots.map(bare),
+    shots: after.mazeratShots.map(bare),
     draws: drawsUsed(rng, after.rng),
   };
 }
 
-// Checks that the snipe went d and fired one shot in direction F, drawing twice.
+// Checks that the Mazerat went d and fired one shot in direction F, drawing twice.
 function expectFires(a: Aim, d: Dir, F: Dir, what: string): void {
   const end = plus(S, d);
   expect(a.at, what).toEqual(end);
@@ -290,7 +290,7 @@ function expectFires(a: Aim, d: Dir, F: Dir, what: string): void {
   expect(a.draws, `${what}: the keep chance and the fire chance`).toBe(2);
 }
 
-// Checks that the snipe went d and had no F: no shot and no fire-chance draw.
+// Checks that the Mazerat went d and had no F: no shot and no fire-chance draw.
 function expectNoF(a: Aim, d: Dir, what: string): void {
   expect(a.at, what).toEqual(plus(S, d));
   expect(name(a.dir), `${what}: its direction`).toBe(name(d));
@@ -298,7 +298,7 @@ function expectNoF(a: Aim, d: Dir, what: string): void {
   expect(a.draws, `${what}: only the keep chance`).toBe(1);
 }
 
-// Where to put the player, from the snipe's end, so that P is p and the distances are those
+// Where to put the Vermazer, from the Mazerat's end, so that P is p and the distances are those
 // given: `along` on the axes P points along, `aside` on an axis P does not point along. For a
 // straight P the other axis is 0 (|dx| or |dy| below 2).
 function offset(p: Dir, along: number, aside = 0): Point {
@@ -310,9 +310,9 @@ function offset(p: Dir, along: number, aside = 0): Point {
 
 // ===========================================================================================
 
-describe("2.4 Snipes: Firing rule 1, P = d", () => {
+describe("2.4 Mazerats: Firing rule 1, P = d", () => {
   it.each(STRAIGHTS)(
-    "going straight %s at a player straight ahead, it fires along d",
+    "going straight %s at a Vermazer straight ahead, it fires along d",
     (_name, dir) => {
       const o = offset(dir, 20);
       expectFires(aim(dir, o.x, o.y), dir, dir, name(dir));
@@ -320,7 +320,7 @@ describe("2.4 Snipes: Firing rule 1, P = d", () => {
   );
 
   it.each(DIAGONALS)(
-    "going diagonally %s at a player on the diagonal or within 3 of it, it fires along d",
+    "going diagonally %s at a Vermazer on the diagonal or within 3 of it, it fires along d",
     (_name, dir) => {
       for (const [ax, ay] of [
         [12, 12],
@@ -366,7 +366,7 @@ function pairs(three: readonly Dir[]): [P: Dir, d: Dir][] {
   );
 }
 
-describe("2.4 Snipes: Firing rule 2, sideways at a player nearly on its row", () => {
+describe("2.4 Mazerats: Firing rule 2, sideways at a Vermazer nearly on its row", () => {
   for (const [side, three, F] of [
     ["right", RIGHT_THREE, RIGHT],
     ["left", LEFT_THREE, LEFT],
@@ -409,7 +409,7 @@ describe("2.4 Snipes: Firing rule 2, sideways at a player nearly on its row", ()
   }
 });
 
-describe("2.4 Snipes: Firing rule 3, up or down at a player nearly in its column", () => {
+describe("2.4 Mazerats: Firing rule 3, up or down at a Vermazer nearly in its column", () => {
   for (const [side, three, F] of [
     ["up", TOP_THREE, UP],
     ["down", BOTTOM_THREE, DOWN],
@@ -452,7 +452,7 @@ describe("2.4 Snipes: Firing rule 3, up or down at a player nearly in its column
   }
 });
 
-describe("2.4 Snipes: Firing, the cases the spec names", () => {
+describe("2.4 Mazerats: Firing, the cases the spec names", () => {
   it("P up with d right gives no F", () => {
     for (const dx of [-1, 0, 1]) {
       expectNoF(aim(RIGHT, dx, -20), RIGHT, `dx ${dx}`);
@@ -483,7 +483,7 @@ describe("2.4 Snipes: Firing, the cases the spec names", () => {
   });
 
   // Every pair of different P and d that are not both among the right three, the left three,
-  // the top three or the bottom three. The player is 5 cells off on each axis P points along
+  // the top three or the bottom three. The Vermazer is 5 cells off on each axis P points along
   // (X or Y = 2) and 0 on the other, so a rule that wrongly took such a pair would fire.
   const SIDES = [RIGHT_THREE, LEFT_THREE, TOP_THREE, BOTTOM_THREE];
   const apart = CLOCKWISE.flatMap((p) =>
@@ -510,7 +510,7 @@ describe("2.4 Snipes: Firing, the cases the spec names", () => {
   );
 });
 
-describe("2.4 Snipes: Firing, the fire-chance draw", () => {
+describe("2.4 Mazerats: Firing, the fire-chance draw", () => {
   it("draws the fire chance once when there is an F and s <= 10, and not when s > 10", () => {
     // Rule 2: P down-right, d right, |dy| 5. At letter A s = floor(D / 8): D = 87 is s = 10,
     // D = 88 is s = 11.
@@ -539,39 +539,39 @@ describe("2.4 Snipes: Firing, the fire-chance draw", () => {
     const maze = grid(320, 320, [{ x: start.x, y: start.y }]);
     const rng = rngIn(KEEPS, SURE);
     const after = step(
-      arena(maze, { x: end.x, y: end.y - 20 }, [snipe(S, UP_RIGHT)], rng),
+      arena(maze, { x: end.x, y: end.y - 20 }, [mazerat(S, UP_RIGHT)], rng),
       NO_INPUT,
     );
-    expect(where(after.snipes[0])).toEqual(end);
-    expect(after.snipeShots).toEqual([]);
+    expect(where(after.mazerats[0])).toEqual(end);
+    expect(after.mazeratShots).toEqual([]);
     expect(drawsUsed(rng, after.rng)).toBe(2);
   });
 });
 
-describe("2.4 Snipes: with all 8 directions blocked", () => {
-  // A snipe shut in a pocket just its size: every way is blocked.
+describe("2.4 Mazerats: with all 8 directions blocked", () => {
+  // A Mazerat shut in a pocket just its size: every way is blocked.
   const p = { x: 100, y: 100 };
   const walls: Point[] = [];
-  for (let x = p.x - 1; x <= p.x + SNIPE_W; x++) {
-    walls.push({ x, y: p.y - 1 }, { x, y: p.y + SNIPE_H });
+  for (let x = p.x - 1; x <= p.x + MAZERAT_W; x++) {
+    walls.push({ x, y: p.y - 1 }, { x, y: p.y + MAZERAT_H });
   }
-  for (let y = p.y; y < p.y + SNIPE_H; y++) {
-    walls.push({ x: p.x - 1, y }, { x: p.x + SNIPE_W, y });
+  for (let y = p.y; y < p.y + MAZERAT_H; y++) {
+    walls.push({ x: p.x - 1, y }, { x: p.x + MAZERAT_W, y });
   }
   const pocket = grid(320, 320, walls);
-  // The player far off, where the snipe has no F or s > 10: it draws nothing for firing.
+  // The Vermazer far off, where the Mazerat has no F or s > 10: it draws nothing for firing.
   const far = { x: p.x + 120, y: p.y + 100 };
 
-  // The direction a random draw in bucket b (floor(value * 8) = b) gives a snipe that turns
-  // at random in the open field, learned from the game as in tests/unit/snipes.test.ts.
+  // The direction a random draw in bucket b (floor(value * 8) = b) gives a Mazerat that turns
+  // at random in the open field, learned from the game as in tests/unit/mazerats.test.ts.
   function randomDirection(b: number): Dir {
     const state = arena(
       field,
       { x: S.x, y: S.y + 150 },
-      [snipe(S, UP_LEFT)],
+      [mazerat(S, UP_LEFT)],
       rngIn(LEAVES, RANDOMLY, [b / 8, (b + 1) / 8]),
     );
-    return dirOf(step(state, NO_INPUT).snipes[0]);
+    return dirOf(step(state, NO_INPUT).mazerats[0]);
   }
 
   function bucketFor(d: Dir): readonly [number, number] {
@@ -588,28 +588,28 @@ describe("2.4 Snipes: with all 8 directions blocked", () => {
       for (const d of CLOCKWISE) {
         const rng = rngIn(LEAVES, RANDOMLY, bucketFor(d));
         const after = step(
-          arena(pocket, far, [snipe(p, UP_LEFT, turn)], rng),
+          arena(pocket, far, [mazerat(p, UP_LEFT, turn)], rng),
           NO_INPUT,
         );
-        expect(where(after.snipes[0]), name(d)).toEqual(p);
-        expect(name(dirOf(after.snipes[0])), name(d)).toBe(name(d));
-        expect(after.snipes[0].turn).toBe(turn);
+        expect(where(after.mazerats[0]), name(d)).toEqual(p);
+        expect(name(dirOf(after.mazerats[0])), name(d)).toBe(name(d));
+        expect(after.mazerats[0].turn).toBe(turn);
         expect(drawsUsed(rng, after.rng), name(d)).toBe(3);
       }
     },
   );
 
   it.each([1, -1] as const)(
-    "sense %d: starting from the direction to the player, it ends with that one, also when the keep chance succeeded",
+    "sense %d: starting from the direction to the Vermazer, it ends with that one, also when the keep chance succeeded",
     (turn) => {
-      // The direction to the player at `far` is down-right.
+      // The direction to the Vermazer at `far` is down-right.
       for (const rng of [rngIn(LEAVES, TOWARD), rngIn(KEEPS, TOWARD)]) {
         const after = step(
-          arena(pocket, far, [snipe(p, LEFT, turn)], rng),
+          arena(pocket, far, [mazerat(p, LEFT, turn)], rng),
           NO_INPUT,
         );
-        expect(where(after.snipes[0])).toEqual(p);
-        expect(name(dirOf(after.snipes[0]))).toBe(name(DOWN_RIGHT));
+        expect(where(after.mazerats[0])).toEqual(p);
+        expect(name(dirOf(after.mazerats[0]))).toBe(name(DOWN_RIGHT));
         expect(drawsUsed(rng, after.rng)).toBe(2);
       }
     },
@@ -619,8 +619,8 @@ describe("2.4 Snipes: with all 8 directions blocked", () => {
     "it waits 10 ticks, also when it ends with a diagonal direction (%s)",
     (_name, dir) => {
       const rng = rngIn(LEAVES, RANDOMLY, bucketFor(dir));
-      let state = step(arena(pocket, far, [snipe(p, LEFT)], rng), NO_INPUT);
-      expect(name(dirOf(state.snipes[0]))).toBe(name(dir));
+      let state = step(arena(pocket, far, [mazerat(p, LEFT)], rng), NO_INPUT);
+      expect(name(dirOf(state.mazerats[0]))).toBe(name(dir));
       const drew = state.rng;
       for (let t = 2; t <= 10; t++) {
         state = step(state, NO_INPUT);
@@ -633,11 +633,11 @@ describe("2.4 Snipes: with all 8 directions blocked", () => {
   );
 });
 
-describe("2.4 Snipes: 13 ticks only after a diagonal step taken on the keep chance", () => {
-  // The player far off, where no snipe has an F with s <= 10.
+describe("2.4 Mazerats: 13 ticks only after a diagonal step taken on the keep chance", () => {
+  // The Vermazer far off, where no Mazerat has an F with s <= 10.
   const away = { x: S.x + 150, y: S.y + 3 };
 
-  // The tick, from the first, on which the snipe next draws, after its step on tick 1.
+  // The tick, from the first, on which the Mazerat next draws, after its step on tick 1.
   function nextDraw(start: GameState): number {
     let state = step(start, NO_INPUT);
     for (let t = 2; t <= 30; t++) {
@@ -652,55 +652,55 @@ describe("2.4 Snipes: 13 ticks only after a diagonal step taken on the keep chan
     "kept on course diagonally %s (sub-step 1), its next step is 13 ticks later",
     (_name, dir) => {
       const rng = rngIn(KEEPS);
-      const start = arena(field, away, [snipe(S, dir)], rng);
+      const start = arena(field, away, [mazerat(S, dir)], rng);
       const after = step(start, NO_INPUT);
-      expect(where(after.snipes[0])).toEqual(plus(S, dir));
+      expect(where(after.mazerats[0])).toEqual(plus(S, dir));
       expect(nextDraw(start)).toBe(14);
     },
   );
 
-  it("turned toward the player onto a diagonal (sub-step 2), its next step is 10 ticks later", () => {
-    // Going left, the keep chance fails; the player is down-right of it.
-    const player = { x: S.x + 30, y: S.y + 40 };
+  it("turned toward the Vermazer onto a diagonal (sub-step 2), its next step is 10 ticks later", () => {
+    // Going left, the keep chance fails; the Vermazer is down-right of it.
+    const vermazer = { x: S.x + 30, y: S.y + 40 };
     const rng = rngIn(LEAVES, TOWARD);
-    const start = arena(field, player, [snipe(S, LEFT)], rng);
+    const start = arena(field, vermazer, [mazerat(S, LEFT)], rng);
     const after = step(start, NO_INPUT);
-    expect(name(dirOf(after.snipes[0]))).toBe(name(DOWN_RIGHT));
-    expect(where(after.snipes[0])).toEqual(plus(S, DOWN_RIGHT));
+    expect(name(dirOf(after.mazerats[0]))).toBe(name(DOWN_RIGHT));
+    expect(where(after.mazerats[0])).toEqual(plus(S, DOWN_RIGHT));
     expect(nextDraw(start)).toBe(11);
   });
 
   it("keeping its diagonal direction in sub-step 2, when the keep chance failed, its next step is 10 ticks later", () => {
-    // Going down-right, the keep chance fails and the direction to the player is down-right
+    // Going down-right, the keep chance fails and the direction to the Vermazer is down-right
     // again: the same diagonal step, but not taken on the keep chance.
-    const player = { x: S.x + 30, y: S.y + 40 };
+    const vermazer = { x: S.x + 30, y: S.y + 40 };
     const rng = rngIn(LEAVES, TOWARD);
-    const start = arena(field, player, [snipe(S, DOWN_RIGHT)], rng);
+    const start = arena(field, vermazer, [mazerat(S, DOWN_RIGHT)], rng);
     const after = step(start, NO_INPUT);
-    expect(name(dirOf(after.snipes[0]))).toBe(name(DOWN_RIGHT));
-    expect(where(after.snipes[0])).toEqual(plus(S, DOWN_RIGHT));
+    expect(name(dirOf(after.mazerats[0]))).toBe(name(DOWN_RIGHT));
+    expect(where(after.mazerats[0])).toEqual(plus(S, DOWN_RIGHT));
     expect(nextDraw(start)).toBe(11);
   });
 
   it("the keep chance succeeded but its way was blocked, and it went diagonally in sub-step 2: 10 ticks", () => {
-    // Going up, a wall row just above it blocks up, up-left and up-right; the player is
+    // Going up, a wall row just above it blocks up, up-left and up-right; the Vermazer is
     // down-left of it.
     const walls = Array.from({ length: 20 }, (_, i) => ({
       x: S.x - 8 + i,
       y: S.y - 1,
     }));
     const maze = grid(320, 320, walls);
-    const player = { x: S.x - 30, y: S.y + 40 };
+    const vermazer = { x: S.x - 30, y: S.y + 40 };
     const rng = rngIn(KEEPS, TOWARD);
-    const start = arena(maze, player, [snipe(S, UP)], rng);
+    const start = arena(maze, vermazer, [mazerat(S, UP)], rng);
     const after = step(start, NO_INPUT);
-    expect(name(dirOf(after.snipes[0]))).toBe(name(DOWN_LEFT));
-    expect(where(after.snipes[0])).toEqual(plus(S, DOWN_LEFT));
+    expect(name(dirOf(after.mazerats[0]))).toBe(name(DOWN_LEFT));
+    expect(where(after.mazerats[0])).toEqual(plus(S, DOWN_LEFT));
     expect(nextDraw(start)).toBe(11);
   });
 
   it("kept on course straight, its next step is 10 ticks later", () => {
-    const start = arena(field, away, [snipe(S, UP)], rngIn(KEEPS));
+    const start = arena(field, away, [mazerat(S, UP)], rngIn(KEEPS));
     expect(nextDraw(start)).toBe(11);
   });
 });

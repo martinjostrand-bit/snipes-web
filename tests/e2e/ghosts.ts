@@ -7,12 +7,12 @@ import {
   type InputState,
 } from "../../src/core/state";
 import {
-  hiveBox,
+  nestBox,
   onCanvas,
   overlaps,
-  playerBox,
+  vermazerBox,
   shotBox,
-  snipeBox,
+  mazeratBox,
   TICKS_PER_SECOND,
   viewOrigin,
   type Box,
@@ -107,29 +107,30 @@ function clear(maze: Grid, box: Box): boolean {
   return true;
 }
 
-// Whether nothing but the entity `except` covers a cell of `box` in `state`: no hive, snipe,
-// ghost, shot, snipe's shot or player.
+// Whether nothing but the entity `except` covers a cell of `box` in `state`: no nest, Mazerat,
+// ghost, shot, Mazerat's shot or Vermazer.
 function aloneIn(
   state: GameState,
   box: Box,
-  except: { kind: "snipe" | "ghost"; index: number },
+  except: { kind: "mazerat" | "ghost"; index: number },
 ): boolean {
   const { maze } = state;
   const near = (b: Box) => overlaps(maze, box, b);
   return (
-    !state.hives.some((h) => near(hiveBox(h))) &&
-    !state.snipes.some(
+    !state.nests.some((h) => near(nestBox(h))) &&
+    !state.mazerats.some(
       (s, i) =>
-        !(except.kind === "snipe" && i === except.index) && near(snipeBox(s)),
+        !(except.kind === "mazerat" && i === except.index) &&
+        near(mazeratBox(s)),
     ) &&
-    // A game without ghosts (A1, where the snipe tests look) has none to check.
+    // A game without ghosts (A1, where the Mazerat tests look) has none to check.
     !(state.ghosts ?? []).some(
       (g, i) =>
         !(except.kind === "ghost" && i === except.index) && near(ghostBox(g)),
     ) &&
     !state.shots.some((s) => near(shotBox(s))) &&
-    !state.snipeShots.some((s) => near(shotBox(s))) &&
-    !near(playerBox(state.player))
+    !state.mazeratShots.some((s) => near(shotBox(s))) &&
+    !near(vermazerBox(state.vermazer))
   );
 }
 
@@ -149,7 +150,7 @@ let ghostHud: GhostHud | undefined;
 
 // Spec 2.6 and 3: at D1 (ghosts on), holding one fire key from the first tick, the first tick
 // with a ghost on the map around which, for 10 ticks either way, the score, the lives, the
-// hives, the snipes and the ghosts stay the same, and the player stays in play.
+// nests, the Mazerats and the ghosts stay the same, and the Vermazer stays in play.
 export function ghostsOnHud(): GhostHud {
   if (ghostHud !== undefined) return ghostHud;
   const skill = "D1";
@@ -157,8 +158,8 @@ export function ghostsOnHud(): GhostHud {
     a.score === b.score &&
     a.lives === b.lives &&
     a.respawn === 0 &&
-    a.hives.length === b.hives.length &&
-    a.snipes.length === b.snipes.length &&
+    a.nests.length === b.nests.length &&
+    a.mazerats.length === b.mazerats.length &&
     a.ghosts.length === b.ghosts.length;
   for (let seed = 1; seed <= 3000; seed++) {
     for (const [key, fireX, fireY] of FIRE_KEYS) {
@@ -184,7 +185,7 @@ export function ghostsOnHud(): GhostHud {
   throw new Error("No game at D1 with ghosts on the map for a while");
 }
 
-// --- A ghost or a snipe in the view --------------------------------------------------------
+// --- A ghost or a Mazerat in the view --------------------------------------------------------
 
 export interface InSight {
   readonly seed: number;
@@ -202,7 +203,7 @@ export interface InSight {
 }
 
 // The ticks around `tick` whose positions the area must hold: the drawn position slides from
-// the cell of the last step (3), which is at most 13 ticks old for a snipe and 5 for a ghost,
+// the cell of the last step (3), which is at most 13 ticks old for a Mazerat and 5 for a ghost,
 // and the page may be a tick or two off the one asked for.
 const BEFORE = 14;
 const AFTER = 3;
@@ -211,7 +212,7 @@ let ghostSight: InSight | undefined;
 
 // Spec 2.4 and 3: at D1, holding one fire key from the first tick, without moving, a ghost in
 // the start view that is alone, away from walls and everything else, from 14 ticks before a
-// tick to 3 after it, while the player stays in play (so the view does not move).
+// tick to 3 after it, while the Vermazer stays in play (so the view does not move).
 export function ghostInSight(): InSight {
   if (ghostSight !== undefined) return ghostSight;
   const skill = "D1";
@@ -238,26 +239,26 @@ export function facesRight(s: { readonly dx: number }): boolean {
   return s.dx < 0;
 }
 
-const snipeSights = new Map<boolean, InSight>();
+const mazeratSights = new Map<boolean, InSight>();
 
-// Spec 2.4 and 3: at A1, with no key held, a snipe in the start view going one way, with its
+// Spec 2.4 and 3: at A1, with no key held, a Mazerat in the start view going one way, with its
 // face on its right half (`right`) or on its left half, that is alone, away from walls and
 // everything else, from 14 ticks before a tick to 3 after it, going the same way all that
-// time, while the player stays in play.
-export function snipeFacing(right: boolean): InSight {
-  const known = snipeSights.get(right);
+// time, while the Vermazer stays in play.
+export function mazeratFacing(right: boolean): InSight {
+  const known = mazeratSights.get(right);
   if (known !== undefined) return known;
   const skill = "A1";
   for (let seed = 1; seed <= 3000; seed++) {
     const states = playOut(seed, skill, NO_INPUT, 30 * TICKS_PER_SECOND);
-    const found = alone(states, "snipe", (s) => facesRight(s) === right);
+    const found = alone(states, "mazerat", (s) => facesRight(s) === right);
     if (found !== undefined) {
       const sight = { seed, skill, key: undefined, ...found };
-      snipeSights.set(right, sight);
+      mazeratSights.set(right, sight);
       return sight;
     }
   }
-  throw new Error(`No game with a snipe facing ${right ? "right" : "left"}`);
+  throw new Error(`No game with a Mazerat facing ${right ? "right" : "left"}`);
 }
 
 interface Entity {
@@ -271,15 +272,15 @@ interface Entity {
 // view as described above, the area it is drawn in, and the state then.
 function alone(
   states: readonly GameState[],
-  kind: "snipe" | "ghost",
+  kind: "mazerat" | "ghost",
   ok: (e: Entity) => boolean,
 ): { tick: number; area: Box; face: Box; state: GameState } | undefined {
   const first = states[0];
   const { maze } = first;
-  const origin = viewOrigin(maze, first.player);
+  const origin = viewOrigin(maze, first.vermazer);
   const list = (s: GameState): readonly Entity[] =>
-    kind === "snipe" ? s.snipes : s.ghosts;
-  const box = kind === "snipe" ? snipeBox : ghostBox;
+    kind === "mazerat" ? s.mazerats : s.ghosts;
+  const box = kind === "mazerat" ? mazeratBox : ghostBox;
   for (let tick = BEFORE; tick + AFTER < states.length; tick++) {
     const at = states[tick];
     if (at.lives !== first.lives) return undefined;
@@ -322,7 +323,7 @@ function alone(
       const faces = union(
         maze,
         path.map((p) =>
-          kind === "snipe"
+          kind === "mazerat"
             ? ghostBox({ x: p.x + (facesRight(p) ? GHOST : 0), y: p.y })
             : ghostBox(p),
         ),

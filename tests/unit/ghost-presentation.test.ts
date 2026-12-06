@@ -24,21 +24,21 @@ import * as view from "../../src/render/view";
 //   A new ghost appears in place, without sliding, until its first step; a ghost that stays put
 //   is drawn where it is; across a maze edge a ghost slides the short way.
 // - `beepFor(before, after)` in src/render/sound.ts (WP 14) gives the beep for what happened
-//   from one state to the next. Killing a ghost plays the hit beep, the one a snipe killed
-//   plays; a burst plays the death beep, the one the player's death by a snipe's shot plays (3).
+//   from one state to the next. Killing a ghost plays the hit beep, the one a Mazerat killed
+//   plays; a burst plays the death beep, the one the Vermazer's death by a Mazerat's shot plays (3).
 //
-// Ghosts are made as in tests/unit/ghosts.test.ts: a snipe going right is hit on its spear
+// Ghosts are made as in tests/unit/ghosts.test.ts: a Mazerat going right is hit on its spear
 // half (its right half), which leaves a ghost on its left half at D1.
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
-type Snipe = GameState["snipes"][number];
+type Mazerat = GameState["mazerats"][number];
 type Ghost = GameState["ghosts"][number];
 type Shot = GameState["shots"][number];
 
 const GHOST_TICKS = 5; // 2.4: ticks from a ghost's step to its next
 const PATIENCE = 10 * 60 * 60;
-const NEVER = Number.MAX_SAFE_INTEGER; // a hive's wait that never runs out
+const NEVER = Number.MAX_SAFE_INTEGER; // a nest's wait that never runs out
 // Fractions of a tick, exact in binary so that the expected points are exact.
 const ALPHAS = [0, 0.25, 0.5, 0.75, 0.96875];
 const EXACT = 1e-9;
@@ -96,30 +96,30 @@ function grid(width: number, height: number, walls: readonly Point[] = []) {
 const field = grid(320, 320);
 const G = { x: 150, y: 150 };
 
-let snipeTemplate: Snipe | undefined;
+let mazeratTemplate: Mazerat | undefined;
 
-function newSnipe(): Snipe {
-  if (snipeTemplate !== undefined) return snipeTemplate;
+function newMazerat(): Mazerat {
+  if (mazeratTemplate !== undefined) return mazeratTemplate;
   const game = createGame(1, "A9");
   let state: GameState = {
     ...game,
     maze: field,
-    player: { ...game.player, x: 4, y: 4 },
-    hives: [{ ...game.hives[0], x: 40, y: 30, hits: 0 }],
-    snipes: [],
+    vermazer: { ...game.vermazer, x: 4, y: 4 },
+    nests: [{ ...game.nests[0], x: 40, y: 30, hits: 0 }],
+    mazerats: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
-  for (let t = 0; t < PATIENCE && state.snipes.length === 0; t++) {
+  for (let t = 0; t < PATIENCE && state.mazerats.length === 0; t++) {
     state = step(state, NO_INPUT);
   }
-  if (state.snipes.length === 0) throw new Error("No snipe appeared");
-  snipeTemplate = state.snipes[0];
-  return snipeTemplate;
+  if (state.mazerats.length === 0) throw new Error("No Mazerat appeared");
+  mazeratTemplate = state.mazerats[0];
+  return mazeratTemplate;
 }
 
-function snipe(p: Point, [dx, dy]: Dir): Snipe {
-  return { ...newSnipe(), x: p.x, y: p.y, dx, dy, turn: 1 };
+function mazerat(p: Point, [dx, dy]: Dir): Mazerat {
+  return { ...newMazerat(), x: p.x, y: p.y, dx, dy, turn: 1 };
 }
 
 function shot(p: Point, [dx, dy]: Dir): Shot {
@@ -129,35 +129,35 @@ function shot(p: Point, [dx, dy]: Dir): Shot {
 interface Setup {
   readonly skill?: string;
   readonly maze?: Grid;
-  readonly player?: Point;
-  readonly snipes?: readonly Snipe[];
+  readonly vermazer?: Point;
+  readonly mazerats?: readonly Mazerat[];
   readonly ghosts?: readonly Ghost[];
   readonly shots?: readonly Shot[];
-  readonly snipeShots?: readonly Shot[];
+  readonly mazeratShots?: readonly Shot[];
 }
 
-// A game at `skill` (D1 if not given) with a hive far away that never spawns, so the level
+// A game at `skill` (D1 if not given) with a nest far away that never spawns, so the level
 // goes on.
 function arena(setup: Setup): GameState {
   const game = createGame(1, setup.skill ?? "D1");
   return {
     ...game,
     maze: setup.maze ?? field,
-    player: { ...game.player, ...(setup.player ?? { x: 20, y: 20 }) },
-    hives: [{ ...game.hives[0], x: 280, y: 280, hits: 0, wait: NEVER }],
-    snipes: setup.snipes ?? [],
+    vermazer: { ...game.vermazer, ...(setup.vermazer ?? { x: 20, y: 20 }) },
+    nests: [{ ...game.nests[0], x: 280, y: 280, hits: 0, wait: NEVER }],
+    mazerats: setup.mazerats ?? [],
     ghosts: setup.ghosts ?? [],
     shots: setup.shots ?? [],
-    snipeShots: setup.snipeShots ?? [],
+    mazeratShots: setup.mazeratShots ?? [],
   };
 }
 
-// A game in which a ghost appears at `at` on its first tick, from a snipe going right hit on
+// A game in which a ghost appears at `at` on its first tick, from a Mazerat going right hit on
 // its spear half.
 function appearing(at: Point, setup: Setup = {}): GameState {
   return arena({
     ...setup,
-    snipes: [snipe(at, RIGHT)],
+    mazerats: [mazerat(at, RIGHT)],
     shots: [shot({ x: at.x + 2, y: at.y }, DOWN)],
   });
 }
@@ -169,7 +169,7 @@ function readyGhost(p: Point, [dx, dy]: Dir, straight: boolean): Ghost {
   if (ready === undefined) {
     let state = step(appearing(G), NO_INPUT);
     if (state.ghosts?.length !== 1) {
-      throw new Error("No ghost appeared from a hit on a snipe's spear half");
+      throw new Error("No ghost appeared from a hit on a Mazerat's spear half");
     }
     state = step(step(state, NO_INPUT), NO_INPUT);
     ready = state.ghosts[0];
@@ -222,7 +222,7 @@ describe("3 Presentation: Motion — drawnPositions gives a place for each ghost
 describe("3 Presentation: Motion — a ghost appears in place and slides evenly between steps", () => {
   it("a new ghost is drawn in place, at every fraction of the tick, until its first step", () => {
     // The ghost appears on tick 1 and first steps on tick 4 (2.4).
-    let state = appearing(G, { player: { x: G.x + 60, y: G.y + 45 } });
+    let state = appearing(G, { vermazer: { x: G.x + 60, y: G.y + 45 } });
     for (let tick = 1; tick <= 3; tick++) {
       state = step(state, NO_INPUT);
       expect(where(state.ghosts[0])).toEqual(G);
@@ -238,8 +238,8 @@ describe("3 Presentation: Motion — a ghost appears in place and slides evenly 
   });
 
   it("slides one step over the 5 ticks until its next step, and the next from where it went", () => {
-    // Far up-left of the player, it steps down-right on ticks 4, 9 and 14.
-    let state = appearing(G, { player: { x: G.x + 60, y: G.y + 45 } });
+    // Far up-left of the Vermazer, it steps down-right on ticks 4, 9 and 14.
+    let state = appearing(G, { vermazer: { x: G.x + 60, y: G.y + 45 } });
     const at: Point[] = [];
     for (let tick = 1; tick <= 18; tick++) {
       state = step(state, NO_INPUT);
@@ -331,58 +331,58 @@ describe("3 Presentation: Motion — a ghost appears in place and slides evenly 
 describe("3 Presentation: Sound — ghosts", () => {
   const PL = { x: 100, y: 100 };
 
-  // The beep for a snipe killed by the player's shot on its face half.
-  function snipeKilled() {
+  // The beep for a Mazerat killed by the Vermazer's shot on its face half.
+  function mazeratKilled() {
     const before = arena({
-      snipes: [snipe(G, RIGHT)],
+      mazerats: [mazerat(G, RIGHT)],
       shots: [shot(G, DOWN)],
     });
     const after = step(before, NO_INPUT);
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     return sound.beepFor(before, after);
   }
 
-  // The beep for the player killed by a snipe's shot.
-  function playerShot() {
+  // The beep for the Vermazer killed by a Mazerat's shot.
+  function vermazerShot() {
     const before = arena({
-      player: PL,
-      snipeShots: [shot({ x: PL.x + 1, y: PL.y + 1 }, RIGHT)],
+      vermazer: PL,
+      mazeratShots: [shot({ x: PL.x + 1, y: PL.y + 1 }, RIGHT)],
     });
     const after = step(before, NO_INPUT);
     expect(after.lives).toBe(before.lives - 1);
     return sound.beepFor(before, after);
   }
 
-  it("killing a ghost with the player's shot plays the hit beep", () => {
+  it("killing a ghost with the Vermazer's shot plays the hit beep", () => {
     const before = arena({
       ghosts: [readyGhost(G, UP, true)],
       shots: [shot(G, DOWN)],
     });
     const after = step(before, NO_INPUT);
     expect(after.ghosts).toEqual([]);
-    const hit = snipeKilled();
+    const hit = mazeratKilled();
     expect(hit).toBeDefined();
     expect(sound.beepFor(before, after)).toEqual(hit);
   });
 
-  it("killing a ghost with a snipe's shot plays the hit beep too", () => {
+  it("killing a ghost with a Mazerat's shot plays the hit beep too", () => {
     const before = arena({
       ghosts: [readyGhost(G, UP, true)],
-      snipeShots: [shot(G, DOWN)],
+      mazeratShots: [shot(G, DOWN)],
     });
     const after = step(before, NO_INPUT);
     expect(after.ghosts).toEqual([]);
-    expect(sound.beepFor(before, after)).toEqual(snipeKilled());
+    expect(sound.beepFor(before, after)).toEqual(mazeratKilled());
   });
 
   it("a burst plays the death beep", () => {
-    // Down-right of the ghost and next to it, the player blocks its diagonal step, so the
+    // Down-right of the ghost and next to it, the Vermazer blocks its diagonal step, so the
     // ghost draws its burst chance, 1/64 at F1 (2.4, 2.6): PRNG seeds are tried until it bursts.
     let before: GameState | undefined;
     let after: GameState | undefined;
     const base = arena({
       skill: "F1",
-      player: PL,
+      vermazer: PL,
       ghosts: [readyGhost({ x: 98, y: 98 }, UP, false)],
     });
     for (let seed = 0; seed < 100_000 && after === undefined; seed++) {
@@ -396,7 +396,7 @@ describe("3 Presentation: Sound — ghosts", () => {
     if (before === undefined || after === undefined) {
       throw new Error("No ghost burst");
     }
-    const death = playerShot();
+    const death = vermazerShot();
     expect(death).toBeDefined();
     expect(sound.beepFor(before, after)).toEqual(death);
   });

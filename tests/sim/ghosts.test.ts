@@ -22,16 +22,16 @@ import { playOn } from "../play-on";
 //   after it appears, then every 5). The model's ghosts start as copies of one that has just
 //   appeared, or of the same ghost two ticks later.
 // - In whole games at letters with ghosts, every tick (6.2): no cell covered by a ghost is a
-//   wall or a hive cell; no ghost moves onto the player in play; the snipes and ghosts stay
+//   wall or a nest cell; no ghost moves onto the Vermazer in play; the Mazerats and ghosts stay
 //   within the digit's maximum; the score never goes down; the level is marked cleared
-//   exactly when no hive, snipe or ghost is left; and the same seed and input log give the
+//   exactly when no nest, Mazerat or ghost is left; and the same seed and input log give the
 //   same game.
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
-type Snipe = GameState["snipes"][number];
+type Mazerat = GameState["mazerats"][number];
 type Ghost = GameState["ghosts"][number];
-type Turn = Snipe["turn"];
+type Turn = Mazerat["turn"];
 
 interface Box {
   readonly x: number;
@@ -40,14 +40,14 @@ interface Box {
   readonly height: number;
 }
 
-const PLAYER = 4;
+const VERMAZER = 4;
 const GHOST = 2;
-const HIVE = 4;
+const NEST = 4;
 const FIRST_STEP = 3; // 2.4: ticks from the tick a ghost appears to its first step
 const GHOST_TICKS = 5; // 2.4: ticks from one step to the next
 const MINUTE = 60 * 60;
 const MAX_ENEMIES = [10, 20, 30, 40, 60, 80, 100, 120, 150]; // 2.6, digits 1 to 9
-const NEVER = Number.MAX_SAFE_INTEGER; // a hive's wait that never runs out
+const NEVER = Number.MAX_SAFE_INTEGER; // a nest's wait that never runs out
 const SLOW = 120_000;
 
 const UP: Dir = [0, -1];
@@ -170,12 +170,12 @@ function ghostBox(p: Point): Box {
   return { x: p.x, y: p.y, width: GHOST, height: GHOST };
 }
 
-function hiveBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: HIVE, height: HIVE };
+function nestBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: NEST, height: NEST };
 }
 
-function playerBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: PLAYER, height: PLAYER };
+function vermazerBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: VERMAZER, height: VERMAZER };
 }
 
 function where(p: Point): Point {
@@ -191,10 +191,10 @@ function signed(a: number, b: number, size: number): number {
   return d > size / 2 ? d - size : d;
 }
 
-// Spec 2.4: the direction to the player and the distances in the original's cells.
-function toward(maze: Grid, from: Point, player: Point) {
-  const dx = signed(from.x, player.x, maze.width);
-  const dy = signed(from.y, player.y, maze.height);
+// Spec 2.4: the direction to the Vermazer and the distances in the original's cells.
+function toward(maze: Grid, from: Point, vermazer: Point) {
+  const dx = signed(from.x, vermazer.x, maze.width);
+  const dy = signed(from.y, vermazer.y, maze.height);
   let p: Dir;
   if (Math.abs(dx) < 2) p = [0, dy < 0 ? -1 : 1];
   else if (Math.abs(dy) < 2) p = [dx < 0 ? -1 : 1, 0];
@@ -208,15 +208,15 @@ function toward(maze: Grid, from: Point, player: Point) {
 
 interface World {
   readonly maze: Grid;
-  readonly hives: readonly Point[];
+  readonly nests: readonly Point[];
 }
 
-// Spec 2.4: a footprint position blocked by a wall or a hive cell.
+// Spec 2.4: a footprint position blocked by a wall or a nest cell.
 function blocked(world: World, p: Point): boolean {
   const box = ghostBox(p);
   return (
     !clear(world.maze, box) ||
-    world.hives.some((h) => overlaps(world.maze, box, hiveBox(h)))
+    world.nests.some((h) => overlaps(world.maze, box, nestBox(h)))
   );
 }
 
@@ -235,13 +235,13 @@ interface TickResult {
   readonly bursts: number;
 }
 
-// One tick of the ghosts, in their order. `player` is where the player is when the ghosts
+// One tick of the ghosts, in their order. `vermazer` is where the Vermazer is when the ghosts
 // step (after its move, or where it died); `inPlay` whether it is in play then.
 function modelTick(
   world: World,
   ghosts: readonly Modelled[],
   tick: number,
-  player: Point,
+  vermazer: Point,
   startsInPlay: boolean,
   chance: number,
   rng: Rng,
@@ -266,8 +266,8 @@ function modelTick(
     const open = (d: Dir): boolean => {
       const to = { x: from.x + d[0], y: from.y + d[1] };
       if (blocked(world, to)) return false;
-      if (inPlay && overlaps(maze, ghostBox(to), playerBox(player))) {
-        note("blocked by the player");
+      if (inPlay && overlaps(maze, ghostBox(to), vermazerBox(vermazer))) {
+        note("blocked by the Vermazer");
         return false;
       }
       if (diagonal(d)) {
@@ -289,9 +289,9 @@ function modelTick(
       return moved;
     };
     let burst = false;
-    if (!inPlay) note("player out of play");
+    if (!inPlay) note("Vermazer out of play");
     if (!straight) {
-      const { p, X, Y } = toward(maze, from, player);
+      const { p, X, Y } = toward(maze, from, vermazer);
       let candidate: Dir | undefined;
       let done = false;
       if (
@@ -301,7 +301,7 @@ function modelTick(
         overlaps(
           maze,
           ghostBox({ x: from.x + p[0], y: from.y + p[1] }),
-          playerBox(player),
+          vermazerBox(vermazer),
         )
       ) {
         if (draw() < chance) {
@@ -388,32 +388,32 @@ function modelTick(
 
 const field = createGrid(320, 320, () => "open");
 
-let snipeTemplate: Snipe | undefined;
+let mazeratTemplate: Mazerat | undefined;
 
-// A snipe that has just appeared, spawned by a lone hive in the open.
-function newSnipe(): Snipe {
-  if (snipeTemplate !== undefined) return snipeTemplate;
+// A Mazerat that has just appeared, spawned by a lone nest in the open.
+function newMazerat(): Mazerat {
+  if (mazeratTemplate !== undefined) return mazeratTemplate;
   const game = createGame(1, "A9");
   let state: GameState = {
     ...game,
     maze: field,
-    player: { ...game.player, x: 4, y: 4 },
-    hives: [{ ...game.hives[0], x: 40, y: 30, hits: 0 }],
-    snipes: [],
+    vermazer: { ...game.vermazer, x: 4, y: 4 },
+    nests: [{ ...game.nests[0], x: 40, y: 30, hits: 0 }],
+    mazerats: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
-  for (let t = 0; t < 10 * MINUTE && state.snipes.length === 0; t++) {
+  for (let t = 0; t < 10 * MINUTE && state.mazerats.length === 0; t++) {
     state = playOn(state, NO_INPUT);
   }
-  if (state.snipes.length === 0) throw new Error("No snipe appeared");
-  snipeTemplate = state.snipes[0];
-  return snipeTemplate;
+  if (state.mazerats.length === 0) throw new Error("No Mazerat appeared");
+  mazeratTemplate = state.mazerats[0];
+  return mazeratTemplate;
 }
 
 let ghostTemplates: { fresh: Ghost; ready: Ghost } | undefined;
 
-// A ghost that has just appeared (its first step on the 3rd tick from then), from a snipe
+// A ghost that has just appeared (its first step on the 3rd tick from then), from a Mazerat
 // going right hit on its spear half (its right half), and the same ghost two ticks later (it
 // steps on the next tick).
 function templates(): { fresh: Ghost; ready: Ghost } {
@@ -424,17 +424,17 @@ function templates(): { fresh: Ghost; ready: Ghost } {
     {
       ...game,
       maze: field,
-      player: { ...game.player, x: 20, y: 20 },
-      hives: [],
-      snipes: [{ ...newSnipe(), x: at.x, y: at.y, dx: 1, dy: 0 }],
+      vermazer: { ...game.vermazer, x: 20, y: 20 },
+      nests: [],
+      mazerats: [{ ...newMazerat(), x: at.x, y: at.y, dx: 1, dy: 0 }],
       ghosts: [],
       shots: [{ x: at.x + 2, y: at.y, dx: 0, dy: 1 }],
-      snipeShots: [],
+      mazeratShots: [],
     },
     NO_INPUT,
   );
   if (state.ghosts?.length !== 1) {
-    throw new Error("No ghost appeared from a hit on a snipe's spear half");
+    throw new Error("No ghost appeared from a hit on a Mazerat's spear half");
   }
   const fresh = state.ghosts[0];
   state = playOn(playOn(state, NO_INPUT), NO_INPUT);
@@ -492,7 +492,7 @@ const MOVES: InputState[] = AXES.flatMap((moveX) =>
 
 // ===========================================================================================
 
-describe("2.4 Ghosts: every step follows the rules, in rough grids with hives", () => {
+describe("2.4 Ghosts: every step follows the rules, in rough grids with nests", () => {
   it(
     "matches the test's model in place, direction, straight mode, PRNG draws, bursts and timing",
     () => {
@@ -508,22 +508,22 @@ describe("2.4 Ghosts: every step follows the rules, in rough grids with hives", 
           [48, 40],
         ][draw(3)];
         const maze = roughGrid(draw, width, height);
-        const hives: Point[] = [];
+        const nests: Point[] = [];
         for (let h = draw(5); h > 0; h--) {
-          const p = randomSpot(draw, maze, (q) => clear(maze, hiveBox(q)));
-          if (p) hives.push(p);
+          const p = randomSpot(draw, maze, (q) => clear(maze, nestBox(q)));
+          if (p) nests.push(p);
         }
-        const world = { maze, hives };
+        const world = { maze, nests };
         const start = randomSpot(
           draw,
           maze,
           (q) =>
-            clear(maze, playerBox(q)) &&
-            hives.every((h) => !overlaps(maze, hiveBox(h), playerBox(q))),
+            clear(maze, vermazerBox(q)) &&
+            nests.every((h) => !overlaps(maze, nestBox(h), vermazerBox(q))),
         );
         if (!start) continue;
-        // 15 to 24 ghosts near the player, so that the enemies always number at least the
-        // digit's maximum (10 at F1) and the hives never spawn.
+        // 15 to 24 ghosts near the Vermazer, so that the enemies always number at least the
+        // digit's maximum (10 at F1) and the nests never spawn.
         let model: Modelled[] = [];
         const count = 15 + draw(10);
         for (let i = 0; i < count; i++) {
@@ -549,15 +549,15 @@ describe("2.4 Ghosts: every step follows the rules, in rough grids with hives", 
         let state: GameState = {
           ...game,
           maze,
-          player: { ...game.player, ...start },
-          hives: hives.map((h) => ({
-            ...game.hives[0],
+          vermazer: { ...game.vermazer, ...start },
+          nests: nests.map((h) => ({
+            ...game.nests[0],
             ...h,
             hits: 0,
             wait: NEVER,
           })),
-          snipes: [],
-          snipeShots: [],
+          mazerats: [],
+          mazeratShots: [],
           shots: [],
           lives: 1000,
           rng: createRng(draw(2 ** 30)),
@@ -578,12 +578,14 @@ describe("2.4 Ghosts: every step follows the rules, in rough grids with hives", 
           const before = state;
           state = playOn(state, input);
           const inPlay = before.respawn === 0;
-          const player = inPlay ? where(state.player) : where(before.player);
+          const vermazer = inPlay
+            ? where(state.vermazer)
+            : where(before.vermazer);
           const expected = modelTick(
             world,
             model,
             tick,
-            player,
+            vermazer,
             inPlay,
             chance,
             before.rng,
@@ -621,8 +623,8 @@ describe("2.4 Ghosts: every step follows the rules, in rough grids with hives", 
             );
             break;
           }
-          if (state.snipes.length > 0 || state.snipeShots.length > 0) {
-            problems.push(`${what}: a snipe or a snipe's shot appeared`);
+          if (state.mazerats.length > 0 || state.mazeratShots.length > 0) {
+            problems.push(`${what}: a Mazerat or a Mazerat's shot appeared`);
             break;
           }
           steps += model.filter((g) => g.due === tick).length;
@@ -647,9 +649,9 @@ describe("2.4 Ghosts: every step follows the rules, in rough grids with hives", 
         "straight mode",
         "2 blocked",
         "2 all blocked",
-        "blocked by the player",
+        "blocked by the Vermazer",
         "corner gap",
-        "player out of play",
+        "Vermazer out of play",
       ]) {
         expect(kinds.get(kind) ?? 0, kind).toBeGreaterThan(0);
       }
@@ -705,8 +707,8 @@ function check(
   for (const g of after.ghosts) {
     const box = ghostBox(g);
     if (!clear(maze, box)) report(`a ghost covers a wall at ${g.x},${g.y}`);
-    if (after.hives.some((h) => overlaps(maze, box, hiveBox(h)))) {
-      report(`a ghost covers a hive cell at ${g.x},${g.y}`);
+    if (after.nests.some((h) => overlaps(maze, box, nestBox(h)))) {
+      report(`a ghost covers a nest cell at ${g.x},${g.y}`);
     }
     if (
       !CLOCKWISE.some((d) => same(d, dirOf(g))) ||
@@ -716,34 +718,34 @@ function check(
       report(`a ghost is not a ghost: ${JSON.stringify(g)}`);
     }
   }
-  // No ghost moves onto the player in play: a ghost overlapping the player, which was in play
+  // No ghost moves onto the Vermazer in play: a ghost overlapping the Vermazer, which was in play
   // all tick, is where a ghost was before the tick.
   if (before.respawn === 0 && after.respawn === 0) {
-    const player = playerBox(after.player);
+    const vermazer = vermazerBox(after.vermazer);
     for (const g of after.ghosts) {
       if (
-        overlaps(maze, ghostBox(g), player) &&
+        overlaps(maze, ghostBox(g), vermazer) &&
         !before.ghosts.some((b) => b.x === g.x && b.y === g.y)
       ) {
-        report(`a ghost moved onto the player at ${g.x},${g.y}`);
+        report(`a ghost moved onto the Vermazer at ${g.x},${g.y}`);
       }
     }
   }
-  if (after.snipes.length + after.ghosts.length > max) {
+  if (after.mazerats.length + after.ghosts.length > max) {
     report(
-      `${after.snipes.length} snipes and ${after.ghosts.length} ghosts, more than ${max}`,
+      `${after.mazerats.length} Mazerats and ${after.ghosts.length} ghosts, more than ${max}`,
     );
   }
   if (after.score < before.score) {
     report(`the score went down from ${before.score} to ${after.score}`);
   }
   const empty =
-    after.hives.length + after.snipes.length + after.ghosts.length === 0;
+    after.nests.length + after.mazerats.length + after.ghosts.length === 0;
   if (after.cleared !== empty) {
     report(
       `cleared is ${after.cleared} with ${JSON.stringify({
-        hives: after.hives.length,
-        snipes: after.snipes.length,
+        nests: after.nests.length,
+        mazerats: after.mazerats.length,
         ghosts: after.ghosts.length,
       })}`,
     );
@@ -811,16 +813,16 @@ describe("6.2 Invariants: ghosts in whole games at letters with ghosts", () => {
         [23, "M9"],
       ] as const) {
         let state = { ...createGame(seed, skill), lives: 1000 };
-        let snipesKilled = 0;
+        let mazeratsKilled = 0;
         for (const keys of inputLog(seed, MINUTE)) {
           const before = state;
           state = step(state, keys);
           expect(state.ghosts, skill).toEqual([]);
-          if (state.snipes.length < before.snipes.length) snipesKilled++;
+          if (state.mazerats.length < before.mazerats.length) mazeratsKilled++;
           if (state.cleared || state.gameOver) break;
         }
-        // Guard: snipes were killed, so ghosts could have appeared.
-        expect(snipesKilled, skill).toBeGreaterThan(0);
+        // Guard: Mazerats were killed, so ghosts could have appeared.
+        expect(mazeratsKilled, skill).toBeGreaterThan(0);
       }
     },
     SLOW,

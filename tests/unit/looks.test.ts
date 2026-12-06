@@ -13,7 +13,7 @@ import { findRun, recordingContext, type Shape } from "../recorder";
 import * as sprites from "../../src/render/sprites";
 import * as view from "../../src/render/view";
 
-// Spec 3 (Player, Snipe, Hive, ghost and shots; v0.25), 4.3 and 9.1 WP 11c: when the sprites
+// Spec 3 (Vermazer, Mazerat, Nest, ghost and shots; v0.25), 4.3 and 9.1 WP 11c: when the sprites
 // blink, show their eyebrows and open their mouths, and that the view changes nothing in the
 // game.
 //
@@ -26,14 +26,14 @@ import * as view from "../../src/render/view";
 //   is never drawn by the view.
 // - `tickLooks(looks, state)`: the looks after one more tick has run, given the game state
 //   that `step` returned for that tick. Ticks that do not run (a paused game) are never given.
-// - `playerLook(looks)`: `{ blinking, brows }` for the player;
-//   `snipeLook(looks, state, i)`: `{ blinking, mouthOpen }` for `state.snipes[i]`;
+// - `vermazerLook(looks)`: `{ blinking, brows }` for the Vermazer;
+//   `mazeratLook(looks, state, i)`: `{ blinking, mouthOpen }` for `state.mazerats[i]`;
 //   `ghostLook(looks, state, i)`: `{ blinking }` for `state.ghosts[i]`; where `state` is the
 //   state given to the last `tickLooks`. These are what the sprites are drawn with
 //   (tests/unit/sprites.test.ts).
 // - `drawGame(ctx, state, alpha, looks)` in src/render/view.ts draws the game `alpha` of a
-//   tick after `state` with those looks: the player with `drawPlayer(ctx, state.aim,
-//   playerLook(looks))`, each snipe with `drawSnipe(ctx, snipe, snipeLook(...))` and each ghost
+//   tick after `state` with those looks: the Vermazer with `drawVermazer(ctx, state.aim,
+//   vermazerLook(looks))`, each mazerat with `drawMazerat(ctx, Mazerat, mazeratLook(...))` and each ghost
 //   with `drawGhost(ctx, ghostLook(...))`, each over its drawn position (WP 11b).
 //
 // Timing (3): something shown for N ticks from tick t is shown in the frames drawn after tick
@@ -45,22 +45,22 @@ import * as view from "../../src/render/view";
 // - Eyebrows: hidden when a game starts; the first random showing begins a random 180 to 360
 //   ticks after the game's first tick (tick 1); each showing lasts 36 ticks; whenever a showing
 //   ends, random or from a shot, the next random showing begins a random 180 to 360 ticks
-//   later. Every shot the player fires shows them for 36 ticks from its tick, restarting the
+//   later. Every shot the Vermazer fires shows them for 36 ticks from its tick, restarting the
 //   36 if they are shown, and cancels any random showing not yet begun.
-// - Blinks: 7 ticks each. The player's begin a random 120 to 300 ticks after its previous blink
-//   ended or the game started; a snipe's or ghost's after its previous blink ended or after it
+// - Blinks: 7 ticks each. The Vermazer's begin a random 120 to 300 ticks after its previous blink
+//   ended or the game started; a Mazerat's or ghost's after its previous blink ended or after it
 //   appeared (the tick on which `step` added it).
-// - A snipe's mouth opens for 9 ticks from the tick its shot appears (a snipe's shot that is
+// - A Mazerat's mouth opens for 9 ticks from the tick its shot appears (a Mazerat's shot that is
 //   new on that tick: `age` 0 or not given, 2.5), and not when its fire chance succeeds but no
 //   shot appears.
 
 type Looks = ReturnType<typeof sprites.startLooks>;
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
-type Snipe = GameState["snipes"][number];
+type Mazerat = GameState["mazerats"][number];
 type Shot = GameState["shots"][number];
 
-const NEVER = Number.MAX_SAFE_INTEGER; // a hive's wait that never runs out
+const NEVER = Number.MAX_SAFE_INTEGER; // a nest's wait that never runs out
 
 const BROWS_TICKS = 36;
 const BROWS_GAP = [180, 360] as const;
@@ -111,23 +111,23 @@ function ring(p: Point, w: number, h: number): Point[] {
   return cells;
 }
 
-// A hive at `p` that never spawns, so that the level goes on.
-function idleHive(game: GameState, p: Point) {
-  return { ...game.hives[0], x: p.x, y: p.y, hits: 0, wait: NEVER };
+// A nest at `p` that never spawns, so that the level goes on.
+function idleNest(game: GameState, p: Point) {
+  return { ...game.nests[0], x: p.x, y: p.y, hits: 0, wait: NEVER };
 }
 
-// The player alone in a 64 x 48 room, with a hive far from it that never spawns. The player
+// The Vermazer alone in a 64 x 48 room, with a nest far from it that never spawns. The Vermazer
 // starts in the open and a shot up from it stops at the room's top wall.
 function quiet(rngSeed = 1): GameState {
   const game = createGame(1, "A1");
   return {
     ...game,
     maze: room(64, 48),
-    hives: [idleHive(game, { x: 40, y: 30 })],
-    snipes: [],
+    nests: [idleNest(game, { x: 40, y: 30 })],
+    mazerats: [],
     ghosts: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
     rng: createRng(rngSeed),
   };
 }
@@ -184,18 +184,18 @@ function looksOver(states: readonly GameState[], seed: number): Looks[] {
   return looks;
 }
 
-// Whether the player's eyebrows are shown, and whether it blinks, after each tick of `states`.
-function playerFlags(
+// Whether the Vermazer's eyebrows are shown, and whether it blinks, after each tick of `states`.
+function vermazerFlags(
   states: readonly GameState[],
   seed: number,
 ): { brows: boolean[]; blinking: boolean[] } {
   let looks = sprites.startLooks(seed);
-  const first = sprites.playerLook(looks);
+  const first = sprites.vermazerLook(looks);
   const brows = [first.brows];
   const blinking = [first.blinking];
   for (let k = 1; k < states.length; k++) {
     looks = sprites.tickLooks(looks, states[k]);
-    const look = sprites.playerLook(looks);
+    const look = sprites.vermazerLook(looks);
     brows.push(look.brows);
     blinking.push(look.blinking);
   }
@@ -303,50 +303,50 @@ function rngIn(...ranges: (readonly [number, number])[]): Rng {
 const KEEPS = [0, 3 / 4] as const; // 2.4: the keep chance succeeds
 const SURE = [0, 1 / 4096] as const; // below every fire chance 2.4 can give
 
-// --- Snipes and ghosts ---------------------------------------------------------------------
+// --- Mazerats and ghosts ---------------------------------------------------------------------
 
-// Snipes that appear on tick 1, one next to each of the hives at `hives` (with a wait of 0,
-// so they spawn on the first tick), in a game at `skill` in `maze` with the player at
-// `player`. Returns tick 0 and tick 1. Each snipe keeps the identity the game gives it, which
-// the view's looks follow; the tests then move the snipes by changing their position and
+// Mazerats that appear on tick 1, one next to each of the nests at `nests` (with a wait of 0,
+// so they spawn on the first tick), in a game at `skill` in `maze` with the Vermazer at
+// `vermazer`. Returns tick 0 and tick 1. Each Mazerat keeps the identity the game gives it, which
+// the view's looks follow; the tests then move the Mazerats by changing their position and
 // direction only.
 function spawned(
   skill: string,
   maze: Grid,
-  player: Point,
-  hives: readonly Point[],
+  vermazer: Point,
+  nests: readonly Point[],
 ): GameState[] {
   const game = createGame(1, skill);
   const start: GameState = {
     ...game,
     maze,
-    player: { ...game.player, ...player },
-    hives: hives.map((p) => ({ ...game.hives[0], ...p, hits: 0, wait: 0 })),
-    snipes: [],
+    vermazer: { ...game.vermazer, ...vermazer },
+    nests: nests.map((p) => ({ ...game.nests[0], ...p, hits: 0, wait: 0 })),
+    mazerats: [],
     ghosts: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
   const states = play(start, 1);
-  expect(states[1].snipes, "the snipes that appear on tick 1").toHaveLength(
-    hives.length,
+  expect(states[1].mazerats, "the Mazerats that appear on tick 1").toHaveLength(
+    nests.length,
   );
   return states;
 }
 
-// `snipe` moved to `p` going `dir`, taking its next step on the next tick.
-function moved(snipe: Snipe, p: Point, [dx, dy]: Dir): Snipe {
-  return { ...snipe, x: p.x, y: p.y, dx, dy, wait: 0 };
+// `mazerat` moved to `p` going `dir`, taking its next step on the next tick.
+function moved(mazerat: Mazerat, p: Point, [dx, dy]: Dir): Mazerat {
+  return { ...mazerat, x: p.x, y: p.y, dx, dy, wait: 0 };
 }
 
-// A shot of the player's on the 2 x 2 cells at `p`, so that it hits what it covers there in
+// A shot of the Vermazer's on the 2 x 2 cells at `p`, so that it hits what it covers there in
 // the first stage of the next tick (2.5).
 function shotOn(p: Point): Shot {
   return { x: p.x, y: p.y, dx: 0, dy: -1 };
 }
 
-// Spec 2.4: a snipe's spear half: its left half when it goes down-left, left or up-left.
-function spearHalf(s: Snipe): Point {
+// Spec 2.4: a Mazerat's spear half: its left half when it goes down-left, left or up-left.
+function spearHalf(s: Mazerat): Point {
   return { x: s.dx < 0 ? s.x : s.x + 2, y: s.y };
 }
 
@@ -354,10 +354,10 @@ function isNewShot(s: Shot): boolean {
   return (s.age ?? 0) === 0;
 }
 
-// --- Two trapped snipes, or two trapped ghosts ----------------------------------------------
+// --- Two trapped Mazerats, or two trapped ghosts ----------------------------------------------
 
-// Spec 2.4: snipes and ghosts in holes just their size, walled all round, stay put. The
-// player is far from them, so the snipes never fire and the ghosts never burst, and nothing
+// Spec 2.4: Mazerats and ghosts in holes just their size, walled all round, stay put. The
+// Vermazer is far from them, so the Mazerats never fire and the ghosts never burst, and nothing
 // is ever killed.
 const TRAP = 320;
 const HOLES: readonly Point[] = [
@@ -370,58 +370,58 @@ const trapMaze = grid(
   HOLES.flatMap((h) => ring(h, 4, 2)),
 );
 const FAR = { x: 260, y: 260 };
-const GHOSTS_APPEAR = 200; // the tick the trapped snipes are turned into ghosts
+const GHOSTS_APPEAR = 200; // the tick the trapped Mazerats are turned into ghosts
 
 interface Trapped {
   readonly states: GameState[];
   /** The tick each of the two entities appeared. */
   readonly appeared: readonly number[];
-  readonly kind: "snipe" | "ghost";
+  readonly kind: "mazerat" | "ghost";
 }
 
 const trappedRuns = new Map<string, Trapped>();
 
-// Two snipes that appear on tick 1 and are put in the holes; or, as ghosts, the same two
-// snipes hit on their spear halves on tick GHOSTS_APPEAR, which leaves two ghosts in the holes.
+// Two Mazerats that appear on tick 1 and are put in the holes; or, as ghosts, the same two
+// Mazerats hit on their spear halves on tick GHOSTS_APPEAR, which leaves two ghosts in the holes.
 // 1,600 ticks.
-function trapped(kind: "snipe" | "ghost"): Trapped {
+function trapped(kind: "mazerat" | "ghost"): Trapped {
   const known = trappedRuns.get(kind);
   if (known !== undefined) return known;
-  const skill = kind === "snipe" ? "A9" : "D9";
+  const skill = kind === "mazerat" ? "A9" : "D9";
   const first = spawned(skill, trapMaze, FAR, [
     { x: 200, y: 100 },
     { x: 200, y: 120 },
   ]);
   const tick1 = first[1];
-  // From tick 2 on, the snipes are in the holes.
+  // From tick 2 on, the Mazerats are in the holes.
   const holed: GameState = {
     ...tick1,
-    snipes: tick1.snipes.map((s, i) => moved(s, HOLES[i], [s.dx, s.dy])),
-    hives: [idleHive(tick1, { x: 40, y: 250 })],
+    mazerats: tick1.mazerats.map((s, i) => moved(s, HOLES[i], [s.dx, s.dy])),
+    nests: [idleNest(tick1, { x: 40, y: 250 })],
   };
   let states: GameState[];
-  if (kind === "snipe") {
+  if (kind === "mazerat") {
     states = goOn(first, holed, 1599);
   } else {
     states = goOn(first, holed, GHOSTS_APPEAR - 2);
-    // A shot of the player's on each snipe's spear half.
+    // A shot of the Vermazer's on each Mazerat's spear half.
     const before = states[GHOSTS_APPEAR - 1];
     states = goOn(
       states,
       {
         ...before,
-        shots: [...before.shots, ...before.snipes.map(spearHalf).map(shotOn)],
+        shots: [...before.shots, ...before.mazerats.map(spearHalf).map(shotOn)],
       },
       1600 - GHOSTS_APPEAR,
     );
-    expect(states[GHOSTS_APPEAR].snipes, "snipes left").toEqual([]);
+    expect(states[GHOSTS_APPEAR].mazerats, "Mazerats left").toEqual([]);
     expect(states[GHOSTS_APPEAR].ghosts, "ghosts").toHaveLength(2);
   }
   // Nothing is killed after that, and they stay in their holes.
   const last = states.at(-1) as GameState;
-  const list = (s: GameState) => (kind === "snipe" ? s.snipes : s.ghosts);
+  const list = (s: GameState) => (kind === "mazerat" ? s.mazerats : s.ghosts);
   expect(list(last)).toHaveLength(2);
-  const from = kind === "snipe" ? 2 : GHOSTS_APPEAR;
+  const from = kind === "mazerat" ? 2 : GHOSTS_APPEAR;
   for (let k = from; k < states.length; k++) {
     expect(list(states[k]), `tick ${k}`).toHaveLength(2);
     list(states[k]).forEach((e, i) => {
@@ -432,7 +432,7 @@ function trapped(kind: "snipe" | "ghost"): Trapped {
   expect(last.lives).toBe(tick1.lives);
   const run: Trapped = {
     states,
-    appeared: kind === "snipe" ? [1, 1] : [GHOSTS_APPEAR, GHOSTS_APPEAR],
+    appeared: kind === "mazerat" ? [1, 1] : [GHOSTS_APPEAR, GHOSTS_APPEAR],
     kind,
   };
   trappedRuns.set(kind, run);
@@ -448,8 +448,8 @@ function blinkFlags(run: Trapped, seed: number): boolean[][] {
       const present = k >= run.appeared[i];
       flags[i].push(
         present &&
-          (run.kind === "snipe"
-            ? sprites.snipeLook(looks[k], run.states[k], i).blinking
+          (run.kind === "mazerat"
+            ? sprites.mazeratLook(looks[k], run.states[k], i).blinking
             : sprites.ghostLook(looks[k], run.states[k], i).blinking),
       );
     }
@@ -459,11 +459,11 @@ function blinkFlags(run: Trapped, seed: number): boolean[][] {
 
 // ===========================================================================================
 
-describe("3 Presentation: Player — eyebrows, at random", () => {
+describe("3 Presentation: Vermazer — eyebrows, at random", () => {
   it("are hidden when a game starts, and the first random showing begins 180 to 360 ticks after the game's first tick", () => {
     const states = quietRun().slice(0, 400);
     for (let seed = 0; seed < 200; seed++) {
-      const { brows } = playerFlags(states, seed);
+      const { brows } = vermazerFlags(states, seed);
       const [first] = spans(brows);
       expect(brows[0], `seed ${seed}: when the game starts`).toBe(false);
       expect(first, `seed ${seed}`).toBeDefined();
@@ -477,7 +477,7 @@ describe("3 Presentation: Player — eyebrows, at random", () => {
   it("each showing lasts 36 ticks, and the next begins 180 to 360 ticks after it ended", () => {
     const states = quietRun();
     for (let seed = 0; seed < 100; seed++) {
-      const all = spans(playerFlags(states, seed).brows);
+      const all = spans(vermazerFlags(states, seed).brows);
       expect(all.length, `seed ${seed}: showings`).toBeGreaterThanOrEqual(4);
       for (const d of durations(all)) expect(d, `seed ${seed}`).toBe(36);
       for (const g of gaps(all)) {
@@ -488,12 +488,12 @@ describe("3 Presentation: Player — eyebrows, at random", () => {
   });
 });
 
-describe("3 Presentation: Player — eyebrows on every shot", () => {
+describe("3 Presentation: Vermazer — eyebrows on every shot", () => {
   it("a shot shows them for 36 ticks from its tick: after that tick and the next 35, ending on the 36th", () => {
     const t = 30;
     const states = shootingRun([t], 120);
     for (let seed = 0; seed < 50; seed++) {
-      const { brows } = playerFlags(states, seed);
+      const { brows } = vermazerFlags(states, seed);
       for (let k = 0; k <= 120; k++) {
         expect(brows[k], `seed ${seed}, tick ${k}`).toBe(
           k >= t && k < t + BROWS_TICKS,
@@ -508,13 +508,15 @@ describe("3 Presentation: Player — eyebrows on every shot", () => {
     const states = shootingRun([t], 900);
     let wouldHaveShown = 0;
     for (let seed = 0; seed < 200; seed++) {
-      const all = spans(playerFlags(states, seed).brows);
+      const all = spans(vermazerFlags(states, seed).brows);
       expect(all[0], `seed ${seed}`).toEqual({ begin: t, end });
       const next = all[1].begin - end;
       expect(next, `seed ${seed}`).toBeGreaterThanOrEqual(BROWS_GAP[0]);
       expect(next, `seed ${seed}`).toBeLessThanOrEqual(BROWS_GAP[1]);
       // Without the shot, the first random showing of this seed.
-      const [unshot] = spans(playerFlags(quietRun().slice(0, 400), seed).brows);
+      const [unshot] = spans(
+        vermazerFlags(quietRun().slice(0, 400), seed).brows,
+      );
       if (unshot.begin < end + BROWS_GAP[0]) wouldHaveShown++;
     }
     // The test's own check: for some seeds the cancelled showing would have come earlier.
@@ -524,7 +526,7 @@ describe("3 Presentation: Player — eyebrows on every shot", () => {
   it("a second shot while they are shown restarts the 36 ticks from its tick", () => {
     const states = shootingRun([30, 50], 700);
     for (let seed = 0; seed < 50; seed++) {
-      const all = spans(playerFlags(states, seed).brows);
+      const all = spans(vermazerFlags(states, seed).brows);
       expect(all[0], `seed ${seed}`).toEqual({
         begin: 30,
         end: 50 + BROWS_TICKS,
@@ -538,13 +540,13 @@ describe("3 Presentation: Player — eyebrows on every shot", () => {
   it("a shot during a random showing restarts the 36 ticks from its tick, and the next random showing begins 180 to 360 ticks after that", () => {
     const base = quietRun();
     for (let seed = 0; seed < 20; seed++) {
-      const [random] = spans(playerFlags(base.slice(0, 400), seed).brows);
+      const [random] = spans(vermazerFlags(base.slice(0, 400), seed).brows);
       const shot = random.begin + 10;
       const states = more(base.slice(0, shot), 500, (k) =>
         k === shot ? FIRE_UP : NO_INPUT,
       );
       expect(states[shot].shots.length).toBeGreaterThan(0);
-      const all = spans(playerFlags(states, seed).brows);
+      const all = spans(vermazerFlags(states, seed).brows);
       expect(all[0], `seed ${seed}`).toEqual({
         begin: random.begin,
         end: shot + BROWS_TICKS,
@@ -562,21 +564,21 @@ describe("3 Presentation: Player — eyebrows on every shot", () => {
     expect(states.at(-1)?.shots).toEqual([]);
     for (let seed = 0; seed < 20; seed++) {
       expect(
-        playerFlags(states, seed).brows.some(Boolean),
+        vermazerFlags(states, seed).brows.some(Boolean),
         `seed ${seed}`,
       ).toBe(false);
     }
   });
 });
 
-describe("3 Presentation: Player — blinking", () => {
+describe("3 Presentation: Vermazer — blinking", () => {
   it("does not blink when a game starts; the first blink begins 120 to 300 ticks after the game started", () => {
     // "After the game started": counted from tick 0 (the new game) the first blink begins
     // after tick 120 to 300; counted from its first tick, after tick 121 to 301. The next test
     // checks that a game keeps to one of the two.
     const states = quietRun().slice(0, 400);
     for (let seed = 0; seed < 200; seed++) {
-      const { blinking } = playerFlags(states, seed);
+      const { blinking } = vermazerFlags(states, seed);
       expect(blinking[0], `seed ${seed}`).toBe(false);
       const [first] = spans(blinking);
       expect(first.begin, `seed ${seed}`).toBeGreaterThanOrEqual(BLINK_GAP[0]);
@@ -587,7 +589,7 @@ describe("3 Presentation: Player — blinking", () => {
   it("each blink lasts 7 ticks, and the next begins 120 to 300 ticks after it ended", () => {
     const states = quietRun();
     for (let seed = 0; seed < 100; seed++) {
-      const all = spans(playerFlags(states, seed).blinking);
+      const all = spans(vermazerFlags(states, seed).blinking);
       expect(all.length, `seed ${seed}: blinks`).toBeGreaterThanOrEqual(6);
       for (const d of durations(all)) expect(d, `seed ${seed}`).toBe(7);
       for (const g of gaps(all)) {
@@ -603,7 +605,7 @@ describe("3 Presentation: random intervals take every whole value from n to m", 
     const states = quietRun().slice(0, 362);
     const firsts: number[] = [];
     for (let seed = 0; seed < 3000; seed++) {
-      firsts.push(spans(playerFlags(states, seed).brows)[0].begin - 1);
+      firsts.push(spans(vermazerFlags(states, seed).brows)[0].begin - 1);
     }
     expect(sorted(firsts)).toEqual(range(180, 360));
   }, 120_000);
@@ -612,32 +614,32 @@ describe("3 Presentation: random intervals take every whole value from n to m", 
     const states = quietRun();
     const all: number[] = [];
     for (let seed = 0; seed < 600; seed++) {
-      all.push(...gaps(spans(playerFlags(states, seed).brows)));
+      all.push(...gaps(spans(vermazerFlags(states, seed).brows)));
     }
     expect(sorted(all)).toEqual(range(180, 360));
   }, 120_000);
 
-  it("the player's first blink begins 120 to 300 ticks after the game started, every value", () => {
+  it("the Vermazer's first blink begins 120 to 300 ticks after the game started, every value", () => {
     const states = quietRun().slice(0, 303);
     const firsts: number[] = [];
     for (let seed = 0; seed < 3000; seed++) {
-      firsts.push(spans(playerFlags(states, seed).blinking)[0].begin);
+      firsts.push(spans(vermazerFlags(states, seed).blinking)[0].begin);
     }
     const values = sorted(firsts);
     // Counted from tick 0 or from tick 1 (see above), but the same in every game.
     expect([range(120, 300), range(121, 301)]).toContainEqual(values);
   }, 120_000);
 
-  it("the gaps between the player's blinks take every value from 120 to 300", () => {
+  it("the gaps between the Vermazer's blinks take every value from 120 to 300", () => {
     const states = quietRun();
     const all: number[] = [];
     for (let seed = 0; seed < 600; seed++) {
-      all.push(...gaps(spans(playerFlags(states, seed).blinking)));
+      all.push(...gaps(spans(vermazerFlags(states, seed).blinking)));
     }
     expect(sorted(all)).toEqual(range(120, 300));
   }, 120_000);
 
-  it.each(["snipe", "ghost"] as const)(
+  it.each(["mazerat", "ghost"] as const)(
     "a %s's blinks begin every value from 120 to 300 ticks after it appeared or its previous blink ended",
     (kind) => {
       const run = trapped(kind);
@@ -654,8 +656,8 @@ describe("3 Presentation: random intervals take every whole value from n to m", 
   );
 });
 
-describe("3 Presentation: Snipe and ghost — blinks", () => {
-  it.each(["snipe", "ghost"] as const)(
+describe("3 Presentation: Mazerat and ghost — blinks", () => {
+  it.each(["mazerat", "ghost"] as const)(
     "each %s blinks for 7 ticks, first 120 to 300 ticks after it appeared, then 120 to 300 ticks after its previous blink ended",
     (kind) => {
       const run = trapped(kind);
@@ -678,7 +680,7 @@ describe("3 Presentation: Snipe and ghost — blinks", () => {
     60_000,
   );
 
-  it.each(["snipe", "ghost"] as const)(
+  it.each(["mazerat", "ghost"] as const)(
     "%ss that appear on the same tick do not blink together",
     (kind) => {
       const run = trapped(kind);
@@ -692,8 +694,8 @@ describe("3 Presentation: Snipe and ghost — blinks", () => {
     60_000,
   );
 
-  it("a ghost's first blink is counted from when the ghost appeared, not from when its snipe did", () => {
-    // The snipes appeared on tick 1 and became ghosts on tick 200.
+  it("a ghost's first blink is counted from when the ghost appeared, not from when its Mazerat did", () => {
+    // The Mazerats appeared on tick 1 and became ghosts on tick 200.
     const run = trapped("ghost");
     for (let seed = 0; seed < 50; seed++) {
       for (const flags of blinkFlags(run, seed)) {
@@ -705,7 +707,7 @@ describe("3 Presentation: Snipe and ghost — blinks", () => {
     }
   }, 60_000);
 
-  it.each(["snipe", "ghost"] as const)(
+  it.each(["mazerat", "ghost"] as const)(
     "a %s's blink stays with it when one before it in the list is killed",
     (kind) => {
       const run = trapped(kind);
@@ -721,9 +723,10 @@ describe("3 Presentation: Snipe and ghost — blinks", () => {
         );
         if (blink === undefined) continue;
         const b = blink.begin;
-        // The first is killed by a shot of the player's on it, in the first stage of tick b + 1.
+        // The first is killed by a shot of the Vermazer's on it, in the first stage of tick b + 1.
         const at = run.states[b];
-        const list = (s: GameState) => (kind === "snipe" ? s.snipes : s.ghosts);
+        const list = (s: GameState) =>
+          kind === "mazerat" ? s.mazerats : s.ghosts;
         const victim = list(at)[0];
         const states = goOn(
           run.states.slice(0, b + 1),
@@ -732,8 +735,8 @@ describe("3 Presentation: Snipe and ghost — blinks", () => {
         );
         const looks = looksOver(states, seed);
         const look = (k: number) =>
-          kind === "snipe"
-            ? sprites.snipeLook(looks[k], states[k], 0)
+          kind === "mazerat"
+            ? sprites.mazeratLook(looks[k], states[k], 0)
             : sprites.ghostLook(looks[k], states[k], 0);
         expect(list(states[b + 1]), "one is left").toHaveLength(1);
         expect(list(states[b + 1])[0].y).toBe(HOLES[1].y);
@@ -750,36 +753,36 @@ describe("3 Presentation: Snipe and ghost — blinks", () => {
   );
 });
 
-describe("3 Presentation: Snipe — the mouth opens when its shot appears", () => {
-  // A snipe at S going right keeps on course (the keep chance) to S + (1, 0) on tick 2 and,
-  // with the player straight ahead 20 cells from there, fires right (2.4): its shot appears
+describe("3 Presentation: Mazerat — the mouth opens when its shot appears", () => {
+  // A Mazerat at S going right keeps on course (the keep chance) to S + (1, 0) on tick 2 and,
+  // with the Vermazer straight ahead 20 cells from there, fires right (2.4): its shot appears
   // just outside its footprint.
   const S = { x: 150, y: 150 };
-  const PLAYER_AT = { x: S.x + 21, y: S.y };
+  const VERMAZER_AT = { x: S.x + 21, y: S.y };
   const field = grid(TRAP, TRAP);
 
-  function oneSnipe(maze: Grid): GameState[] {
-    const first = spawned("A1", maze, PLAYER_AT, [{ x: 40, y: 250 }]);
+  function oneMazerat(maze: Grid): GameState[] {
+    const first = spawned("A1", maze, VERMAZER_AT, [{ x: 40, y: 250 }]);
     const tick1 = first[1];
     const ready: GameState = {
       ...tick1,
-      snipes: [moved(tick1.snipes[0], S, RIGHT)],
-      hives: [idleHive(tick1, { x: 40, y: 250 })],
+      mazerats: [moved(tick1.mazerats[0], S, RIGHT)],
+      nests: [idleNest(tick1, { x: 40, y: 250 })],
       rng: rngIn(KEEPS, SURE),
     };
     return goOn(first, ready, 10);
   }
 
   it("opens for 9 ticks from the tick its shot appears: after that tick and the next 8", () => {
-    const states = oneSnipe(field);
-    // The test's own check: the snipe stepped and its shot appeared on tick 2.
-    expect(states[2].snipes[0]).toMatchObject({ x: S.x + 1, y: S.y });
-    expect(states[2].snipeShots.filter(isNewShot)).toHaveLength(1);
+    const states = oneMazerat(field);
+    // The test's own check: the Mazerat stepped and its shot appeared on tick 2.
+    expect(states[2].mazerats[0]).toMatchObject({ x: S.x + 1, y: S.y });
+    expect(states[2].mazeratShots.filter(isNewShot)).toHaveLength(1);
     for (let seed = 0; seed < 20; seed++) {
       const looks = looksOver(states, seed);
       for (let k = 1; k <= 11; k++) {
         expect(
-          sprites.snipeLook(looks[k], states[k], 0).mouthOpen,
+          sprites.mazeratLook(looks[k], states[k], 0).mouthOpen,
           `seed ${seed}, tick ${k}`,
         ).toBe(k >= 2 && k < 2 + MOUTH_TICKS);
       }
@@ -787,64 +790,64 @@ describe("3 Presentation: Snipe — the mouth opens when its shot appears", () =
   });
 
   it("does not open when the fire chance succeeds but its shot's start position is a wall, so no shot appears", () => {
-    // A wall column just right of where the snipe ends its step.
+    // A wall column just right of where the Mazerat ends its step.
     const walled = grid(
       TRAP,
       TRAP,
       range(0, TRAP - 1).map((y) => ({ x: S.x + 5, y })),
     );
-    const states = oneSnipe(walled);
+    const states = oneMazerat(walled);
     // The test's own check: it stepped and drew the keep chance and the fire chance.
-    expect(states[2].snipes[0]).toMatchObject({ x: S.x + 1, y: S.y });
+    expect(states[2].mazerats[0]).toMatchObject({ x: S.x + 1, y: S.y });
     expect(drawsUsed(rngIn(KEEPS, SURE), states[2].rng)).toBe(2);
-    expect(states[2].snipeShots).toEqual([]);
+    expect(states[2].mazeratShots).toEqual([]);
     for (let seed = 0; seed < 20; seed++) {
       const looks = looksOver(states, seed);
       for (let k = 1; k <= 11; k++) {
         expect(
-          sprites.snipeLook(looks[k], states[k], 0).mouthOpen,
+          sprites.mazeratLook(looks[k], states[k], 0).mouthOpen,
           `seed ${seed}, tick ${k}`,
         ).toBe(false);
       }
     }
   });
 
-  it("opens only for the snipe whose shot appeared, and stays with it when a snipe before it is killed", () => {
-    // Two snipes appear together. The first goes left far from the player and does not fire;
-    // the second goes right at S and fires on tick 2. On tick 3 a shot of the player's kills
+  it("opens only for the Mazerat whose shot appeared, and stays with it when a Mazerat before it is killed", () => {
+    // Two Mazerats appear together. The first goes left far from the Vermazer and does not fire;
+    // the second goes right at S and fires on tick 2. On tick 3 a shot of the Vermazer's kills
     // the first, so the second is first in the list.
-    const first = spawned("A1", field, PLAYER_AT, [
+    const first = spawned("A1", field, VERMAZER_AT, [
       { x: 200, y: 100 },
       { x: 200, y: 120 },
     ]);
     const tick1 = first[1];
     const ready: GameState = {
       ...tick1,
-      snipes: [
-        moved(tick1.snipes[0], { x: 60, y: 200 }, LEFT),
-        moved(tick1.snipes[1], S, RIGHT),
+      mazerats: [
+        moved(tick1.mazerats[0], { x: 60, y: 200 }, LEFT),
+        moved(tick1.mazerats[1], S, RIGHT),
       ],
-      hives: [idleHive(tick1, { x: 40, y: 250 })],
+      nests: [idleNest(tick1, { x: 40, y: 250 })],
       rng: rngIn(KEEPS, KEEPS, SURE),
     };
     let states = goOn(first, ready, 1);
     const tick2 = states[2];
-    expect(tick2.snipes[1]).toMatchObject({ x: S.x + 1, y: S.y });
-    expect(tick2.snipeShots.filter(isNewShot)).toHaveLength(1);
+    expect(tick2.mazerats[1]).toMatchObject({ x: S.x + 1, y: S.y });
+    expect(tick2.mazeratShots.filter(isNewShot)).toHaveLength(1);
     states = goOn(
       states,
-      { ...tick2, shots: [...tick2.shots, shotOn(tick2.snipes[0])] },
+      { ...tick2, shots: [...tick2.shots, shotOn(tick2.mazerats[0])] },
       9,
     );
-    expect(states[3].snipes).toHaveLength(1);
-    expect(states[3].snipes[0]).toMatchObject({ x: S.x + 1, y: S.y });
+    expect(states[3].mazerats).toHaveLength(1);
+    expect(states[3].mazerats[0]).toMatchObject({ x: S.x + 1, y: S.y });
     for (let seed = 0; seed < 20; seed++) {
       const looks = looksOver(states, seed);
-      expect(sprites.snipeLook(looks[2], states[2], 0).mouthOpen).toBe(false);
-      expect(sprites.snipeLook(looks[2], states[2], 1).mouthOpen).toBe(true);
+      expect(sprites.mazeratLook(looks[2], states[2], 0).mouthOpen).toBe(false);
+      expect(sprites.mazeratLook(looks[2], states[2], 1).mouthOpen).toBe(true);
       for (let k = 3; k <= 11; k++) {
         expect(
-          sprites.snipeLook(looks[k], states[k], 0).mouthOpen,
+          sprites.mazeratLook(looks[k], states[k], 0).mouthOpen,
           `seed ${seed}, tick ${k}`,
         ).toBe(k < 2 + MOUTH_TICKS);
       }
@@ -854,7 +857,7 @@ describe("3 Presentation: Snipe — the mouth opens when its shot appears", () =
 
 describe("3 Presentation: the view changes nothing in the game", () => {
   it("tickLooks and drawGame leave the game state as it was, its PRNG included", () => {
-    // Snipes until tick 200, then ghosts.
+    // Mazerats until tick 200, then ghosts.
     const run = trapped("ghost");
     const maze = structuredClone(run.states[0].maze);
     let looks = sprites.startLooks(7);
@@ -863,8 +866,8 @@ describe("3 Presentation: the view changes nothing in the game", () => {
       // The maze, the same all game long, is compared once, at the end.
       const before = structuredClone({ ...state, maze: null });
       looks = sprites.tickLooks(looks, state);
-      sprites.playerLook(looks);
-      state.snipes.forEach((_, i) => sprites.snipeLook(looks, state, i));
+      sprites.vermazerLook(looks);
+      state.mazerats.forEach((_, i) => sprites.mazeratLook(looks, state, i));
       state.ghosts.forEach((_, i) => sprites.ghostLook(looks, state, i));
       view.drawGame(recordingContext().ctx, state, 0.5, looks);
       expect({ ...state, maze: null }, `tick ${k}`).toEqual(before);
@@ -878,12 +881,12 @@ describe("3 Presentation: the view changes nothing in the game", () => {
     const a = play(quiet(1), 800);
     const b = play(quiet(99), 800);
     for (let seed = 0; seed < 10; seed++) {
-      expect(playerFlags(b, seed), `seed ${seed}`).toEqual(
-        playerFlags(a, seed),
+      expect(vermazerFlags(b, seed), `seed ${seed}`).toEqual(
+        vermazerFlags(a, seed),
       );
     }
     const firsts = new Set(
-      range(0, 9).map((seed) => spans(playerFlags(a, seed).brows)[0].begin),
+      range(0, 9).map((seed) => spans(vermazerFlags(a, seed).brows)[0].begin),
     );
     expect(firsts.size).toBeGreaterThan(1);
   });
@@ -900,8 +903,8 @@ describe("3 Presentation: the view changes nothing in the game", () => {
       for (const alpha of [0, 0.25, 0.5, 0.75, 0.99, 0.99, 0.99]) {
         view.drawGame(recordingContext().ctx, states[k], alpha, often);
       }
-      expect(sprites.playerLook(often), `tick ${k}`).toEqual(
-        sprites.playerLook(once),
+      expect(sprites.vermazerLook(often), `tick ${k}`).toEqual(
+        sprites.vermazerLook(once),
       );
     }
   }, 60_000);
@@ -919,15 +922,15 @@ function mod(n: number, size: number): number {
 
 // Where `drawGame` draws a footprint of `w` x `h` cells whose drawn top-left cell is `p`, in
 // canvas pixels, if all of it is in the view: the view's top-left cell is the origin for the
-// player's drawn position, below the HUD row (3).
+// Vermazer's drawn position, below the HUD row (3).
 function onCanvas(
   state: GameState,
-  player: Point,
+  vermazer: Point,
   p: Point,
   w: number,
   h: number,
 ): Point | undefined {
-  const origin = view.viewOrigin(state.maze, player);
+  const origin = view.viewOrigin(state.maze, vermazer);
   const col = mod(p.x - origin.x, state.maze.width);
   const row = mod(p.y - origin.y, state.maze.height);
   if (col + w > VIEW_COLS || row + h > VIEW_ROWS) return undefined;
@@ -949,29 +952,29 @@ interface Seen {
   plain: number;
   brows: number;
   blinking: number;
-  snipes: number;
+  mazerats: number;
   mouths: number;
-  snipeBlinks: number;
+  mazeratBlinks: number;
   ghosts: number;
 }
 
-// A game at D5 in a 160 x 120 room, two hives near the player, the player firing right now and
-// then: checks on every tick that `drawGame` draws the player, each snipe and each ghost in
+// A game at D5 in a 160 x 120 room, two nests near the Vermazer, the Vermazer firing right now and
+// then: checks on every tick that `drawGame` draws the Vermazer, each Mazerat and each ghost in
 // the view with its sprite and its looks. Returns what it saw.
 function checkDrawGame(seed: number): Seen {
   const game = createGame(seed, "D5");
   const start: GameState = {
     ...game,
     maze: room(160, 120),
-    player: { ...game.player, x: 80, y: 60 },
-    hives: [
-      { ...game.hives[0], x: 96, y: 52, hits: 0, wait: 0 },
-      { ...game.hives[0], x: 62, y: 72, hits: 0, wait: 0 },
+    vermazer: { ...game.vermazer, x: 80, y: 60 },
+    nests: [
+      { ...game.nests[0], x: 96, y: 52, hits: 0, wait: 0 },
+      { ...game.nests[0], x: 62, y: 72, hits: 0, wait: 0 },
     ],
-    snipes: [],
+    mazerats: [],
     ghosts: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
   // Firing for 40 ticks of every 120.
   const states = play(start, 420, (k) =>
@@ -982,9 +985,9 @@ function checkDrawGame(seed: number): Seen {
     plain: 0,
     brows: 0,
     blinking: 0,
-    snipes: 0,
+    mazerats: 0,
     mouths: 0,
-    snipeBlinks: 0,
+    mazeratBlinks: 0,
     ghosts: 0,
   };
   for (let k = 1; k < states.length; k++) {
@@ -1000,35 +1003,35 @@ function checkDrawGame(seed: number): Seen {
         `tick ${k}: ${what}`,
       ).toBeGreaterThanOrEqual(0);
     };
-    const playerAt = onCanvas(state, drawn.player, drawn.player, 4, 4);
-    expect(playerAt).toEqual({ x: 38 * CELL, y: 21 * CELL });
-    const playerLook = sprites.playerLook(looks[k]);
-    const playerRun = drawnAt(playerAt as Point, (ctx) =>
-      sprites.drawPlayer(ctx, state.aim, playerLook),
+    const vermazerAt = onCanvas(state, drawn.vermazer, drawn.vermazer, 4, 4);
+    expect(vermazerAt).toEqual({ x: 38 * CELL, y: 21 * CELL });
+    const vermazerLook = sprites.vermazerLook(looks[k]);
+    const vermazerRun = drawnAt(vermazerAt as Point, (ctx) =>
+      sprites.drawVermazer(ctx, state.aim, vermazerLook),
     );
     if (state.respawn === 0) {
-      expectDrawn("the player", playerRun);
-      if (playerLook.brows) seen.brows++;
+      expectDrawn("the Vermazer", vermazerRun);
+      if (vermazerLook.brows) seen.brows++;
       else seen.plain++;
-      if (playerLook.blinking) seen.blinking++;
+      if (vermazerLook.blinking) seen.blinking++;
     } else {
       // Spec 2.2: not shown while out of play.
-      expect(findRun(rec.shapes, playerRun), `tick ${k}`).toBe(-1);
+      expect(findRun(rec.shapes, vermazerRun), `tick ${k}`).toBe(-1);
     }
-    state.snipes.forEach((snipe, i) => {
-      const at = onCanvas(state, drawn.player, drawn.snipes[i], 4, 2);
+    state.mazerats.forEach((mazerat, i) => {
+      const at = onCanvas(state, drawn.vermazer, drawn.mazerats[i], 4, 2);
       if (at === undefined) return;
-      const look = sprites.snipeLook(looks[k], state, i);
+      const look = sprites.mazeratLook(looks[k], state, i);
       expectDrawn(
-        `snipe ${i}`,
-        drawnAt(at, (ctx) => sprites.drawSnipe(ctx, snipe, look)),
+        `Mazerat ${i}`,
+        drawnAt(at, (ctx) => sprites.drawMazerat(ctx, mazerat, look)),
       );
-      seen.snipes++;
+      seen.mazerats++;
       if (look.mouthOpen) seen.mouths++;
-      if (look.blinking) seen.snipeBlinks++;
+      if (look.blinking) seen.mazeratBlinks++;
     });
     state.ghosts.forEach((_, i) => {
-      const at = onCanvas(state, drawn.player, drawn.ghosts[i], 2, 2);
+      const at = onCanvas(state, drawn.vermazer, drawn.ghosts[i], 2, 2);
       if (at === undefined) return;
       const look = sprites.ghostLook(looks[k], state, i);
       expectDrawn(
@@ -1042,9 +1045,9 @@ function checkDrawGame(seed: number): Seen {
 }
 
 describe("3 Presentation: drawGame draws the sprites with their looks", () => {
-  it("draws the player with its last firing direction and look, and each snipe and ghost in the view with its direction and look, over their drawn positions", () => {
-    // Games are tried until one shows, on some tick, each look: the player with and without
-    // eyebrows and blinking, a snipe with its mouth open, a snipe blinking and a ghost.
+  it("draws the Vermazer with its last firing direction and look, and each Mazerat and ghost in the view with its direction and look, over their drawn positions", () => {
+    // Games are tried until one shows, on some tick, each look: the Vermazer with and without
+    // eyebrows and blinking, a Mazerat with its mouth open, a Mazerat blinking and a ghost.
     for (let seed = 1; seed <= 40; seed++) {
       const seen = checkDrawGame(seed);
       if (Object.values(seen).every((n) => n > 0)) return;

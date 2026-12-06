@@ -30,7 +30,7 @@ describe("5.7 Verifier hook", () => {
     "git log --oneline main..HEAD",
     "git ls-files --others --exclude-standard",
     "cat SPEC.md",
-    "grep -n Hive SPEC.md | head -20",
+    "grep -n Nest SPEC.md | head -20",
     "cd /c/Users/marti/Projects/SnipesWeb && git status --short",
     "npm test 2>&1",
   ])("allows %s", (command) => {

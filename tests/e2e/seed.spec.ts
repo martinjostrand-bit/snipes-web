@@ -5,7 +5,7 @@ import { differentViews, MAX_SEED, quietSeeds } from "./game";
 
 // Spec 4.3 and 9.1 WP 09: the page accepts an optional `?seed=N` in its URL, a whole number
 // from 0 to 2^32 - 1; without it, or with any other value, each game gets a random seed.
-// The tests use seeds in which no hive or snipe comes near the start view (see game.ts), so
+// The tests use seeds in which no nest or Mazerat comes near the start view (see game.ts), so
 // the canvas settles: the same seed then always gives the same picture, and a picture that
 // differs from it comes from another seed.
 

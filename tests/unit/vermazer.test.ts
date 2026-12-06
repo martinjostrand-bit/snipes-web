@@ -9,17 +9,17 @@ import {
 // Spec 2.7 (WP 13): these tests go on after a level is cleared; see play-on.ts.
 import { playOn as step } from "../play-on";
 
-// Spec 2.1, 2.2, 2.10, 4.3 and 9.1 WP 06 and WP 07b: the player covers a 4 x 4 footprint of
-// cells, and its position (`player.x`, `player.y`) is the footprint's top-left cell. It moves
+// Spec 2.1, 2.2, 2.10, 4.3 and 9.1 WP 06 and WP 07b: the Vermazer covers a 4 x 4 footprint of
+// cells, and its position (`vermazer.x`, `vermazer.y`) is the footprint's top-left cell. It moves
 // one cell at a time in 8 directions, faster while Space is held. A position is open when
 // every cell of the footprint is open, with wrap-around; walls block it, a diagonal into a
 // wall slides, it never squeezes through a corner gap, and it wraps at all four edges.
-// A test places the player in its own maze by copying a new game and replacing the maze and
-// the player's position, so any other fields keep the values a new game starts with.
+// A test places the Vermazer in its own maze by copying a new game and replacing the maze and
+// the Vermazer's position, so any other fields keep the values a new game starts with.
 
 type Axis = InputState["moveX"];
 
-const SIZE = 4; // the player's footprint is SIZE x SIZE cells (2.10)
+const SIZE = 4; // the Vermazer's footprint is SIZE x SIZE cells (2.10)
 
 function move(moveX: Axis, moveY: Axis, fast = false): InputState {
   return { ...NO_INPUT, moveX, moveY, fast };
@@ -75,35 +75,35 @@ function fits(maze: Grid, p: Point): boolean {
   return footprint(p).every((c) => cellAt(maze, c) === "open");
 }
 
-// The player alone in `maze`: no hives or snipes, which would kill it (WP 11).
+// The Vermazer alone in `maze`: no nests or Mazerats, which would kill it (WP 11).
 function place(maze: Grid, at: Point): GameState {
   const game = createGame(1);
   return {
     ...game,
     maze,
-    player: { ...game.player, x: at.x, y: at.y },
-    hives: [],
-    snipes: [],
+    vermazer: { ...game.vermazer, x: at.x, y: at.y },
+    nests: [],
+    mazerats: [],
   };
 }
 
 function at(state: GameState): Point {
-  return { x: state.player.x, y: state.player.y };
+  return { x: state.vermazer.x, y: state.vermazer.y };
 }
 
 // Long enough for any sensible speed to take a few steps. Even at one cell per tick the
-// player stays inside the open field below in this time, without wrapping.
+// Vermazer stays inside the open field below in this time, without wrapping.
 const PATIENCE = 60;
 const field = createGrid(151, 151, () => "open");
 const centre = { x: 75, y: 75 };
 
-// Steps until the player leaves its position, or PATIENCE ticks have passed.
+// Steps until the Vermazer leaves its position, or PATIENCE ticks have passed.
 function stepUntilMoved(state: GameState, input: InputState): GameState {
   const start = at(state);
   let current = state;
   for (let tick = 0; tick < PATIENCE; tick++) {
     current = step(current, input);
-    if (current.player.x !== start.x || current.player.y !== start.y) break;
+    if (current.vermazer.x !== start.x || current.vermazer.y !== start.y) break;
   }
   return current;
 }
@@ -119,19 +119,19 @@ function hold(state: GameState, input: InputState, ticks: number): Point[] {
   return path;
 }
 
-// The positions the player stood on, in order, without repeats for the ticks it stayed.
+// The positions the Vermazer stood on, in order, without repeats for the ticks it stayed.
 function distinct(path: readonly Point[]): Point[] {
   return path.filter(
     (p, i) => i === 0 || p.x !== path[i - 1].x || p.y !== path[i - 1].y,
   );
 }
 
-// For each tick, whether the player left its position on that tick.
+// For each tick, whether the Vermazer left its position on that tick.
 function moveTicks(path: readonly Point[]): boolean[] {
   return path.slice(1).map((p, i) => p.x !== path[i].x || p.y !== path[i].y);
 }
 
-// Ticks until the player first moves, or Infinity if it does not in 3 * PATIENCE.
+// Ticks until the Vermazer first moves, or Infinity if it does not in 3 * PATIENCE.
 function ticksToFirstMove(state: GameState, input: InputState): number {
   const moved = moveTicks(hold(state, input, 3 * PATIENCE)).indexOf(true);
   return moved === -1 ? Infinity : moved + 1;
@@ -150,9 +150,9 @@ function inWalls(maze: Grid, path: readonly Point[]): Point[] {
   return path.filter((p) => !fits(maze, p));
 }
 
-describe("2.2 Player: a new game", () => {
+describe("2.2 Vermazer: a new game", () => {
   it.each([0, 1, 42, 123456789, 2 ** 32 - 1])(
-    "starts the player with its whole footprint on open cells inside the maze (seed %d)",
+    "starts the Vermazer with its whole footprint on open cells inside the maze (seed %d)",
     (seed) => {
       const game = createGame(seed);
       const { x, y } = at(game);
@@ -204,7 +204,7 @@ describe("2.2 Player: a new game", () => {
   );
 });
 
-describe("2.2 Player: moves one cell at a time in 8 directions", () => {
+describe("2.2 Vermazer: moves one cell at a time in 8 directions", () => {
   it.each(DIRECTIONS)("moves %s by one cell", (_name, dx, dy) => {
     const moved = stepUntilMoved(place(field, centre), move(dx, dy));
     expect(at(moved)).toEqual({ x: centre.x + dx, y: centre.y + dy });
@@ -250,7 +250,7 @@ describe("2.2 Player: moves one cell at a time in 8 directions", () => {
     "moves %s in one diagonal step, not as two straight steps",
     (_name, dx, dy) => {
       const path = hold(place(field, centre), move(dx, dy), PATIENCE);
-      // Every tick the player either stays or takes the whole diagonal step.
+      // Every tick the Vermazer either stays or takes the whole diagonal step.
       const steps = new Set<string>();
       for (let i = 1; i < path.length; i++) {
         steps.add(`${path[i].x - path[i - 1].x},${path[i].y - path[i - 1].y}`);
@@ -277,7 +277,7 @@ describe("2.2 Player: moves one cell at a time in 8 directions", () => {
   });
 });
 
-describe("2.2 Player: Space moves faster", () => {
+describe("2.2 Vermazer: Space moves faster", () => {
   it.each(DIRECTIONS)(
     "covers more cells %s with Space held than without",
     (_name, dx, dy) => {
@@ -308,10 +308,10 @@ describe("2.2 Player: Space moves faster", () => {
   });
 });
 
-describe("2.10 Sizes: walls block the player's whole footprint", () => {
+describe("2.10 Sizes: walls block the Vermazer's whole footprint", () => {
   // One block of the maze (2.10): 16 x 12 cells with a wall on its left and top side. The grid
   // wraps, so the block's right and bottom sides are the same walls. Its 15 x 11 open cells
-  // hold the footprint at x 1 to 12 and y 1 to 8; the player starts at (6, 4).
+  // hold the footprint at x 1 to 12 and y 1 to 8; the Vermazer starts at (6, 4).
   const block = createGrid(16, 12, ({ x, y }) =>
     x === 0 || y === 0 ? "wall" : "open",
   );
@@ -448,11 +448,11 @@ describe("2.10 Sizes: walls block the player's whole footprint", () => {
   });
 });
 
-describe("2.2 Player: a diagonal into a wall slides (2.10 footprint)", () => {
+describe("2.2 Vermazer: a diagonal into a wall slides (2.10 footprint)", () => {
   // An open grid with at most three wall cells. Holding a diagonal from P, the footprint can
   // go to the diagonal position D, the horizontal position H or the vertical position V. Each
   // of the three has one cell that neither of the others covers; a wall there shuts that
-  // position and no other. Neighbours wrap (2.1), so the player also starts in the corner its
+  // position and no other. Neighbours wrap (2.1), so the Vermazer also starts in the corner its
   // diagonal leaves through, with all three positions across the edges.
   const W = 11;
   const H = 10;
@@ -548,7 +548,7 @@ describe("2.2 Player: a diagonal into a wall slides (2.10 footprint)", () => {
   );
 
   // Down-right from (1, 1): the upper corridor (rows 1 to 4) is open from x = 1 to 20, the
-  // lower one (rows 5 to 8) only from x = 10. The player slides right along the wall below it
+  // lower one (rows 5 to 8) only from x = 10. The Vermazer slides right along the wall below it
   // until the footprint can step down diagonally at x = 9, steps diagonally to (13, 5), where
   // the bottom wall stops the diagonal, and slides right to the end at x = 17.
   const ledge = createGrid(22, 10, ({ x, y }) =>
@@ -660,7 +660,7 @@ describe("2.2 Player: a diagonal into a wall slides (2.10 footprint)", () => {
   );
 });
 
-describe("2.1 Maze: no corner gaps for the player's footprint (2.10)", () => {
+describe("2.1 Maze: no corner gaps for the Vermazer's footprint (2.10)", () => {
   // Two 4 x 4 holes that overlap diagonally: the footprint fits in each, but between them
   // both straight positions cover a wall, so the walls touch at a corner in the way.
   function rooms(width: number, height: number, a: Point): Grid {
@@ -735,9 +735,9 @@ describe("2.1 Maze: no corner gaps for the player's footprint (2.10)", () => {
   );
 });
 
-describe("2.2 Player: staying put does not use up a step", () => {
+describe("2.2 Vermazer: staying put does not use up a step", () => {
   // A dead end: a corridor as high as the footprint, open from x = 75 rightwards, with the
-  // player at its closed end, so all of these directions keep it where it is.
+  // Vermazer at its closed end, so all of these directions keep it where it is.
   const deadEnd = createGrid(151, 6, ({ x, y }) =>
     y >= 1 && y <= SIZE && x >= 75 ? "open" : "wall",
   );
@@ -761,7 +761,7 @@ describe("2.2 Player: staying put does not use up a step", () => {
           idle = step(idle, move(0, 0, fast));
           expect(at(blocked)).toEqual(end);
 
-          // Turning to the open side after `ticks` ticks against the wall moves the player
+          // Turning to the open side after `ticks` ticks against the wall moves the Vermazer
           // no later than after the same time with no direction held.
           const right = move(1, 0, fast);
           const afterIdle = ticksToFirstMove(idle, right);
@@ -775,8 +775,8 @@ describe("2.2 Player: staying put does not use up a step", () => {
   );
 });
 
-describe("2.1 Maze / 2.2 Player: the footprint wraps around at all four edges", () => {
-  // An open field with walls nowhere; the player's position crosses an edge.
+describe("2.1 Maze / 2.2 Vermazer: the footprint wraps around at all four edges", () => {
+  // An open field with walls nowhere; the Vermazer's position crosses an edge.
   const W = 13;
   const H = 11;
   const open = createGrid(W, H, () => "open");
@@ -812,7 +812,7 @@ describe("2.1 Maze / 2.2 Player: the footprint wraps around at all four edges", 
   });
 
   it.each([false, true])(
-    "keeps the player's position inside the grid on a long walk (fast: %s)",
+    "keeps the Vermazer's position inside the grid on a long walk (fast: %s)",
     (fast) => {
       for (const [, dx, dy] of DIRECTIONS) {
         const path = hold(
@@ -827,13 +827,13 @@ describe("2.1 Maze / 2.2 Player: the footprint wraps around at all four edges", 
           expect(p.y).toBeGreaterThanOrEqual(0);
           expect(p.y).toBeLessThan(H);
         }
-        // Walking on and on, the player goes round the grid more than once.
+        // Walking on and on, the Vermazer goes round the grid more than once.
         expect(cellsMoved(path)).toBeGreaterThan(Math.max(W, H));
       }
     },
   );
 
-  // A wall line across the grid, and a player whose next position would put a footprint cell
+  // A wall line across the grid, and a Vermazer whose next position would put a footprint cell
   // on it across an edge: by the leading side wrapping, or with the footprint itself already
   // split over the edge.
   const BLOCKS: [
@@ -970,7 +970,7 @@ describe("4.3 step(state, input) with movement", () => {
     expect(a).toEqual(b);
   });
 
-  it("keeps the maze unchanged while the player moves", () => {
+  it("keeps the maze unchanged while the Vermazer moves", () => {
     const game = createGame(4);
     let state = game;
     for (const [, dx, dy] of DIRECTIONS) {

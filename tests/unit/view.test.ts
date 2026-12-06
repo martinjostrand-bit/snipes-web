@@ -9,23 +9,23 @@ import {
 } from "../../src/render/view";
 
 // Spec 2.1, 2.10, 3 and 9.1 WP 07, WP 07b and WP 11b: the maze is larger than the screen, wraps
-// around at all four edges, and the view scrolls to keep the player centred. The view shows
+// around at all four edges, and the view scrolls to keep the Vermazer centred. The view shows
 // `VIEW_COLS` x `VIEW_ROWS` = 80 x 44 maze cells of `CELL_PX` = 16 x 16 pixels, plus the HUD
-// row. `viewOrigin(maze, player)` gives the maze cell (wrapped into the grid) drawn at the
-// view's top-left, for the player's position (the top-left cell of its 4 x 4 footprint);
+// row. `viewOrigin(maze, vermazer)` gives the maze cell (wrapped into the grid) drawn at the
+// view's top-left, for the Vermazer's position (the top-left cell of its 4 x 4 footprint);
 // the view cell (i, j) shows the maze cell at origin + (i, j), wrapped.
 
-const SIZE = 4; // the player's footprint is SIZE x SIZE cells (2.10)
+const SIZE = 4; // the Vermazer's footprint is SIZE x SIZE cells (2.10)
 
 function mod(n: number, size: number): number {
   return ((n % size) + size) % size;
 }
 
-// Where the player's position appears in the view: its column and row.
-function onScreen(maze: Grid, origin: Point, player: Point): Point {
+// Where the Vermazer's position appears in the view: its column and row.
+function onScreen(maze: Grid, origin: Point, vermazer: Point): Point {
   return {
-    x: mod(player.x - origin.x, maze.width),
-    y: mod(player.y - origin.y, maze.height),
+    x: mod(vermazer.x - origin.x, maze.width),
+    y: mod(vermazer.y - origin.y, maze.height),
   };
 }
 
@@ -70,7 +70,7 @@ describe("2.1 Maze: the view is smaller than the maze", () => {
   );
 });
 
-describe("3 Presentation: the player's footprint is centred in the view", () => {
+describe("3 Presentation: the Vermazer's footprint is centred in the view", () => {
   // 80 - 4 = 76 columns: 38 left of the footprint and 38 right of it. 44 - 4 = 40 rows: 20
   // above and 20 below.
   it("has as many columns left of the footprint as right of it, and as many rows above as below", () => {
@@ -83,13 +83,13 @@ describe("3 Presentation: the player's footprint is centred in the view", () => 
     expect(VIEW_ROWS - SIZE - at.y).toBe(at.y);
   });
 
-  it("keeps the footprint on the same view cells wherever the player is in the maze", () => {
+  it("keeps the footprint on the same view cells wherever the Vermazer is in the maze", () => {
     const problems: string[] = [];
-    for (const player of everyCell(maze)) {
-      const at = onScreen(maze, viewOrigin(maze, player), player);
+    for (const vermazer of everyCell(maze)) {
+      const at = onScreen(maze, viewOrigin(maze, vermazer), vermazer);
       if (at.x !== 38 || at.y !== 20) {
         problems.push(
-          `player at ${player.x},${player.y} drawn at ${at.x},${at.y}`,
+          `Vermazer at ${vermazer.x},${vermazer.y} drawn at ${at.x},${at.y}`,
         );
         if (problems.length >= 5) break;
       }
@@ -97,10 +97,10 @@ describe("3 Presentation: the player's footprint is centred in the view", () => 
     expect(problems).toEqual([]);
   });
 
-  it("gives an origin inside the grid for every player position", () => {
+  it("gives an origin inside the grid for every Vermazer position", () => {
     const problems: string[] = [];
-    for (const player of everyCell(maze)) {
-      const { x, y } = viewOrigin(maze, player);
+    for (const vermazer of everyCell(maze)) {
+      const { x, y } = viewOrigin(maze, vermazer);
       const inside =
         Number.isInteger(x) &&
         Number.isInteger(y) &&
@@ -109,7 +109,9 @@ describe("3 Presentation: the player's footprint is centred in the view", () => 
         y >= 0 &&
         y < maze.height;
       if (!inside) {
-        problems.push(`player at ${player.x},${player.y}: origin ${x},${y}`);
+        problems.push(
+          `Vermazer at ${vermazer.x},${vermazer.y}: origin ${x},${y}`,
+        );
         if (problems.length >= 5) break;
       }
     }
@@ -120,19 +122,19 @@ describe("3 Presentation: the player's footprint is centred in the view", () => 
     const walls = createGrid(256, 240, ({ x, y }) =>
       x % 16 === 0 || y % 12 === 0 ? "wall" : "open",
     );
-    for (const player of [
+    for (const vermazer of [
       { x: 0, y: 0 },
       { x: 6, y: 4 },
       { x: 255, y: 239 },
     ]) {
-      expect(viewOrigin(walls, player)).toEqual(viewOrigin(maze, player));
+      expect(viewOrigin(walls, vermazer)).toEqual(viewOrigin(maze, vermazer));
     }
   });
 });
 
 // Near an edge the view shows the cells across that edge, so the origin wraps to the far side
 // of the maze. The maze is 256 x 240; the origin is 38 columns left of and 20 rows above the
-// player's position.
+// Vermazer's position.
 describe("2.1 Maze: the view wraps around at all four edges", () => {
   it.each([
     ["the middle", { x: 128, y: 120 }, { x: 90, y: 100 }],
@@ -150,7 +152,7 @@ describe("2.1 Maze: the view wraps around at all four edges", () => {
       { x: 37, y: 19 },
       { x: 255, y: 239 },
     ],
-  ])("centres a player at %s", (_where, player, origin) => {
-    expect(viewOrigin(maze, player)).toEqual(origin);
+  ])("centres a Vermazer at %s", (_where, vermazer, origin) => {
+    expect(viewOrigin(maze, vermazer)).toEqual(origin);
   });
 });

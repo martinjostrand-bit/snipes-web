@@ -133,8 +133,8 @@ describe("2.8 Controls: Space moves faster", () => {
   });
 });
 
-describe("2.2 Player: movement and shooting are independent", () => {
-  // W A S D fire (2.5, 2.8); they must never move the player or make it faster.
+describe("2.2 Vermazer: movement and shooting are independent", () => {
+  // W A S D fire (2.5, 2.8); they must never move the Vermazer or make it faster.
   it.each(["KeyW", "KeyA", "KeyS", "KeyD"])("%s does not move", (key) => {
     expect(inputFromKeys(held(key))).toMatchObject({
       moveX: 0,
@@ -249,7 +249,7 @@ describe("2.8 Controls: opposite fire keys cancel", () => {
   });
 });
 
-describe("2.2 Player / 2.8 Controls: moving and firing at the same time", () => {
+describe("2.2 Vermazer / 2.8 Controls: moving and firing at the same time", () => {
   it("moves one way and fires another with both groups held", () => {
     expect(inputFromKeys(held("ArrowRight", "KeyW"))).toEqual({
       ...NO_INPUT,

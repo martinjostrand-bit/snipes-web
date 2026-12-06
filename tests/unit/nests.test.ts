@@ -9,33 +9,33 @@ import {
 } from "../../src/core/state";
 // Spec 2.7 (WP 13): these tests go on after a level is cleared; see play-on.ts.
 import { playOn as step } from "../play-on";
-import { hiveColour } from "../../src/render/view";
+import { nestColour } from "../../src/render/view";
 
-// Spec 2.3, 2.5, 2.6, 2.10, 4.3, 6.2 and 9.1 WP 09: hives.
+// Spec 2.3, 2.5, 2.6, 2.10, 4.3, 6.2 and 9.1 WP 09: nests.
 //
 // - `createGame(seed, skill)` starts a game at a skill level such as "A1" or "M5" (2.6): a
 //   letter A to Z and a digit 1 to 9. Without `skill` it starts at a valid level of the
 //   developer's choice, so the earlier tests keep working. Any other skill level is a
 //   RangeError.
-// - `state.hives` holds the hives that are alive, each a 4 x 4 footprint whose position
+// - `state.nests` holds the nests that are alive, each a 4 x 4 footprint whose position
 //   (`x`, `y`) is its top-left cell (2.10), with `hits`, the number of hits it has taken. They
 //   are placed at random open spots when the game starts; how many is set by the digit.
-// - `state.snipes` holds the snipes on the map, each a 4 x 2 footprint whose position is its
-//   top-left cell (2.10). Every hive spawns a new one at a fixed interval while the number of
+// - `state.mazerats` holds the Mazerats on the map, each a 4 x 2 footprint whose position is its
+//   top-left cell (2.10). Every nest spawns a new one at a fixed interval while the number of
 //   enemies is below the digit's maximum. Ghosts come with WP 15, so the tests use letters
 //   without ghosts (A to C) wherever they count enemies.
-// - A player's shot that enters a cell of a hive's footprint hits it and disappears (2.5).
-//   The 20th hit destroys the hive: it leaves `state.hives`, never spawns again, and the
-//   snipes it spawned stay.
-// - `hiveColour(hits)` in the renderer gives the colour a hive that has taken `hits` hits is
-//   drawn in; it changes as the hive takes damage (2.3).
+// - A Vermazer's shot that enters a cell of a nest's footprint hits it and disappears (2.5).
+//   The 20th hit destroys the nest: it leaves `state.nests`, never spawns again, and the
+//   Mazerats it spawned stay.
+// - `nestColour(hits)` in the renderer gives the colour a nest that has taken `hits` hits is
+//   drawn in; it changes as the nest takes damage (2.3).
 //
 // The fixed spawn interval is a tunable constant the spec does not give, so the tests measure
 // it, and allow up to 10 minutes of game time for spawning to fill the map.
 
 type Axis = InputState["moveX"];
 type Direction = [name: string, dx: Axis, dy: Axis];
-type Hive = GameState["hives"][number];
+type Nest = GameState["nests"][number];
 
 interface Box {
   readonly x: number;
@@ -44,17 +44,17 @@ interface Box {
   readonly height: number;
 }
 
-const PLAYER = 4; // the player's footprint is PLAYER x PLAYER cells (2.10)
+const VERMAZER = 4; // the Vermazer's footprint is VERMAZER x VERMAZER cells (2.10)
 const SHOT = 2; // a shot's footprint is SHOT x SHOT cells (2.10)
-const HIVE = 4; // a hive's footprint is HIVE x HIVE cells (2.10)
-const SNIPE_W = 4; // a snipe's footprint is SNIPE_W x SNIPE_H cells (2.10)
-const SNIPE_H = 2;
-const HITS = 20; // a hive withstands 19 hits; the 20th destroys it (2.3)
+const NEST = 4; // a nest's footprint is NEST x NEST cells (2.10)
+const MAZERAT_W = 4; // a Mazerat's footprint is MAZERAT_W x MAZERAT_H cells (2.10)
+const MAZERAT_H = 2;
+const HITS = 20; // a nest withstands 19 hits; the 20th destroys it (2.3)
 const FIRE_TICKS = 13; // ticks from one shot to the next while a fire key is held (2.5)
 const MINUTE = 60 * 60; // ticks in a minute at 60 ticks/s (4.3)
 const PATIENCE = 10 * MINUTE; // the longest the tests wait for spawning
-// Spec 2.6, the digit table: hives and max enemies on the map, for digits 1 to 9.
-const HIVES = [3, 3, 4, 4, 5, 5, 6, 8, 10];
+// Spec 2.6, the digit table: nests and max enemies on the map, for digits 1 to 9.
+const NESTS = [3, 3, 4, 4, 5, 5, 6, 8, 10];
 const MAX_ENEMIES = [10, 20, 30, 40, 60, 80, 100, 120, 150];
 const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
@@ -111,20 +111,20 @@ function inside(maze: Grid, { x, y }: Point): boolean {
   );
 }
 
-function hiveBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: HIVE, height: HIVE };
+function nestBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: NEST, height: NEST };
 }
 
-function snipeBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: SNIPE_W, height: SNIPE_H };
+function mazeratBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: MAZERAT_W, height: MAZERAT_H };
 }
 
 function shotBox(p: Point): Box {
   return { x: p.x, y: p.y, width: SHOT, height: SHOT };
 }
 
-function playerBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: PLAYER, height: PLAYER };
+function vermazerBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: VERMAZER, height: VERMAZER };
 }
 
 function same(a: Point, b: Point): boolean {
@@ -135,27 +135,37 @@ function fire(dx: Axis, dy: Axis): InputState {
   return { ...NO_INPUT, fireX: dx, fireY: dy };
 }
 
-// Spec 2.10: where a player's shot appears, not wrapped.
-function spawnFor(player: Point, dx: number, dy: number): Point {
+// Spec 2.10: where a Vermazer's shot appears, not wrapped.
+function spawnFor(vermazer: Point, dx: number, dy: number): Point {
   return {
-    x: dx < 0 ? player.x - SHOT : dx > 0 ? player.x + PLAYER : player.x + 1,
-    y: dy < 0 ? player.y - SHOT : dy > 0 ? player.y + PLAYER : player.y + 1,
+    x:
+      dx < 0
+        ? vermazer.x - SHOT
+        : dx > 0
+          ? vermazer.x + VERMAZER
+          : vermazer.x + 1,
+    y:
+      dy < 0
+        ? vermazer.y - SHOT
+        : dy > 0
+          ? vermazer.y + VERMAZER
+          : vermazer.y + 1,
   };
 }
 
-// A hive the shot appearing at `spawn` and going (dx, dy) enters on its first move, by the
-// cell of its footprint that leads; the shot's starting cells are not on the hive. Between
-// the hive and the player there is only the 2-cell-wide place where the shot appears. With a
-// `gap`, the hive is that many cells further along the shot's line, and the shot enters it
+// A nest the shot appearing at `spawn` and going (dx, dy) enters on its first move, by the
+// cell of its footprint that leads; the shot's starting cells are not on the nest. Between
+// the nest and the Vermazer there is only the 2-cell-wide place where the shot appears. With a
+// `gap`, the nest is that many cells further along the shot's line, and the shot enters it
 // on move gap + 1.
-function hiveAhead(spawn: Point, dx: number, dy: number, gap = 0): Point {
+function nestAhead(spawn: Point, dx: number, dy: number, gap = 0): Point {
   const lead = {
     x: spawn.x + (gap + 1) * dx + (dx > 0 ? 1 : 0),
     y: spawn.y + (gap + 1) * dy + (dy > 0 ? 1 : 0),
   };
   return {
-    x: dx < 0 ? lead.x - HIVE + 1 : lead.x,
-    y: dy < 0 ? lead.y - HIVE + 1 : lead.y,
+    x: dx < 0 ? lead.x - NEST + 1 : lead.x,
+    y: dy < 0 ? lead.y - NEST + 1 : lead.y,
   };
 }
 
@@ -166,30 +176,30 @@ const room = createGrid(64, 48, ({ x, y }) =>
 );
 const centre = { x: 30, y: 22 };
 
-// A game at `skill` in `maze` with the player at `player` and new hives at `hives`, each with
-// `hits` hits taken, and no snipes or shots. The hives are copies of a new game's hive, so
-// that anything else a hive holds is as at the start of a game.
+// A game at `skill` in `maze` with the Vermazer at `vermazer` and new nests at `nests`, each with
+// `hits` hits taken, and no Mazerats or shots. The nests are copies of a new game's nest, so
+// that anything else a nest holds is as at the start of a game.
 function arena(
   maze: Grid,
-  player: Point,
-  hives: readonly Point[],
+  vermazer: Point,
+  nests: readonly Point[],
   skill = "A1",
   hits = 0,
 ): GameState {
   const game = createGame(1, skill);
-  const template: Hive = game.hives[0];
+  const template: Nest = game.nests[0];
   return {
     ...game,
     maze,
-    player: { ...game.player, x: player.x, y: player.y },
+    vermazer: { ...game.vermazer, x: vermazer.x, y: vermazer.y },
     shots: [],
-    hives: hives.map((h) => ({ ...template, x: h.x, y: h.y, hits })),
-    snipes: [],
+    nests: nests.map((h) => ({ ...template, x: h.x, y: h.y, hits })),
+    mazerats: [],
   };
 }
 
-function hiveAt(state: GameState, p: Point): Hive | undefined {
-  return state.hives.find((h) => same(h, p));
+function nestAt(state: GameState, p: Point): Nest | undefined {
+  return state.nests.find((h) => same(h, p));
 }
 
 // Whether `after` has a shot that was not in flight in `before`, that is, one fired this tick.
@@ -197,51 +207,51 @@ function firedThisTick(before: GameState, after: GameState): boolean {
   return after.shots.length > before.shots.length;
 }
 
-// Spec 2.4 and 9.1 WP 10: snipes move and fire, and their shots (`state.snipeShots`) damage
-// hives and kill snipes. Where these tests count the snipes the hives spawn, `calm` steps and
-// then removes the snipes' shots as they appear, before they first move (2.4: a shot first
-// moves on the tick after it appears). Where the snipes would get in the way of the player's
-// shots, `alone` steps and then removes the snipes too, before their first step.
+// Spec 2.4 and 9.1 WP 10: Mazerats move and fire, and their shots (`state.mazeratShots`) damage
+// nests and kill Mazerats. Where these tests count the Mazerats the nests spawn, `calm` steps and
+// then removes the Mazerats' shots as they appear, before they first move (2.4: a shot first
+// moves on the tick after it appears). Where the Mazerats would get in the way of the Vermazer's
+// shots, `alone` steps and then removes the Mazerats too, before their first step.
 function calm(state: GameState, input: InputState): GameState {
-  return { ...step(state, input), snipeShots: [] };
+  return { ...step(state, input), mazeratShots: [] };
 }
 
 function alone(state: GameState, input: InputState): GameState {
-  return { ...step(state, input), snipes: [], snipeShots: [] };
+  return { ...step(state, input), mazerats: [], mazeratShots: [] };
 }
 
-// Steps with NO_INPUT until `state.snipes` has `count` snipes, at most `limit` ticks.
+// Steps with NO_INPUT until `state.mazerats` has `count` Mazerats, at most `limit` ticks.
 function until(state: GameState, count: number, limit = PATIENCE): GameState {
   let current = state;
-  for (let tick = 0; tick < limit && current.snipes.length < count; tick++) {
+  for (let tick = 0; tick < limit && current.mazerats.length < count; tick++) {
     current = calm(current, NO_INPUT);
   }
   return current;
 }
 
-// The ticks (counted from 1) on which a lone hive in the room spawned, and how many it spawned
+// The ticks (counted from 1) on which a lone nest in the room spawned, and how many it spawned
 // on each, until it had spawned `count` times.
 function loneSpawns(count: number): { ticks: number[]; added: number[] } {
   let state = arena(room, { x: 4, y: 4 }, [{ x: 40, y: 30 }], "A9");
   const ticks: number[] = [];
   const added: number[] = [];
   for (let tick = 1; tick <= PATIENCE && ticks.length < count; tick++) {
-    const before = state.snipes.length;
+    const before = state.mazerats.length;
     state = calm(state, NO_INPUT);
-    if (state.snipes.length !== before) {
+    if (state.mazerats.length !== before) {
       ticks.push(tick);
-      added.push(state.snipes.length - before);
+      added.push(state.mazerats.length - before);
     }
   }
   return { ticks, added };
 }
 
-// The fixed spawn interval, measured once from a lone hive.
+// The fixed spawn interval, measured once from a lone nest.
 let measured: number | undefined;
 function spawnInterval(): number {
   if (measured !== undefined) return measured;
   const { ticks } = loneSpawns(3);
-  if (ticks.length < 3) throw new Error("A lone hive does not spawn");
+  if (ticks.length < 3) throw new Error("A lone nest does not spawn");
   measured = ticks[2] - ticks[1];
   return measured;
 }
@@ -264,14 +274,14 @@ describe("2.6 Skill level: createGame(seed, skill)", () => {
   it.each(["A1", "M5", "Z9", "C3", "W7"])("starts a game at %s", (skill) => {
     const game = createGame(42, skill);
     const digit = Number(skill[1]);
-    expect(game.hives).toHaveLength(HIVES[digit - 1]);
-    expect(Array.isArray(game.snipes)).toBe(true);
-    expect(game.snipes.length).toBeLessThanOrEqual(MAX_ENEMIES[digit - 1]);
+    expect(game.nests).toHaveLength(NESTS[digit - 1]);
+    expect(Array.isArray(game.mazerats)).toBe(true);
+    expect(game.mazerats.length).toBeLessThanOrEqual(MAX_ENEMIES[digit - 1]);
   });
 
   it("starts a game without a skill level, as the earlier work packages do", () => {
     const game = createGame(42);
-    expect(HIVES).toContain(game.hives.length);
+    expect(NESTS).toContain(game.nests.length);
   });
 
   it.each(["A0", "A10", "", "A", "5", "AA", "1A", "@5", "[5", "A1 ", "A-1"])(
@@ -284,24 +294,24 @@ describe("2.6 Skill level: createGame(seed, skill)", () => {
   it("is the same game for the same seed and skill level", () => {
     for (const skill of ["A1", "K4", "Z9"]) {
       const game = createGame(77, skill);
-      expect(game.hives).toHaveLength(HIVES[Number(skill[1]) - 1]);
+      expect(game.nests).toHaveLength(NESTS[Number(skill[1]) - 1]);
       expect(createGame(77, skill)).toEqual(game);
     }
   });
 
-  it("keeps the game plain data that can be copied, with its hives and snipes", () => {
+  it("keeps the game plain data that can be copied, with its nests and Mazerats", () => {
     const state = until(createGame(7, "C9"), 1);
-    expect(state.hives).toHaveLength(10);
-    expect(state.snipes.length).toBeGreaterThan(0);
+    expect(state.nests).toHaveLength(10);
+    expect(state.mazerats.length).toBeGreaterThan(0);
     expect(structuredClone(state)).toEqual(state);
   });
 });
 
-describe("2.3 Hives / 2.6 Skill level: the digit sets how many hives there are", () => {
+describe("2.3 Nests / 2.6 Skill level: the digit sets how many nests there are", () => {
   it.each(DIGITS)("digit %d, every letter", (digit) => {
     for (const [i, letter] of LETTERS.entries()) {
       const game = createGame(1000 * digit + i, `${letter}${digit}`);
-      expect(game.hives, `${letter}${digit}`).toHaveLength(HIVES[digit - 1]);
+      expect(game.nests, `${letter}${digit}`).toHaveLength(NESTS[digit - 1]);
     }
   });
 
@@ -311,29 +321,29 @@ describe("2.3 Hives / 2.6 Skill level: the digit sets how many hives there are",
     () => {
       for (const digit of DIGITS) {
         const counts = LETTERS.map(
-          (letter) => createGame(5, `${letter}${digit}`).hives.length,
+          (letter) => createGame(5, `${letter}${digit}`).nests.length,
         );
-        expect(new Set(counts)).toEqual(new Set([HIVES[digit - 1]]));
+        expect(new Set(counts)).toEqual(new Set([NESTS[digit - 1]]));
       }
     },
     SLOW,
   );
 });
 
-describe("2.3 Hives: placed at random open spots when the game starts (2.10, 6.2)", () => {
+describe("2.3 Nests: placed at random open spots when the game starts (2.10, 6.2)", () => {
   const seeds = randomSeeds(200, 20261116);
 
   it(
-    "never covers a wall with a hive's 4 x 4 footprint, for 200 seeds at digit 9",
+    "never covers a wall with a nest's 4 x 4 footprint, for 200 seeds at digit 9",
     () => {
       const problems: string[] = [];
       for (const seed of seeds) {
-        const { maze, hives } = createGame(seed, "A9");
-        for (const h of hives) {
+        const { maze, nests } = createGame(seed, "A9");
+        for (const h of nests) {
           if (!inside(maze, h)) {
-            problems.push(`seed ${seed}: hive outside at ${h.x},${h.y}`);
-          } else if (!clear(maze, hiveBox(h))) {
-            problems.push(`seed ${seed}: hive on a wall at ${h.x},${h.y}`);
+            problems.push(`seed ${seed}: nest outside at ${h.x},${h.y}`);
+          } else if (!clear(maze, nestBox(h))) {
+            problems.push(`seed ${seed}: nest on a wall at ${h.x},${h.y}`);
           }
         }
       }
@@ -346,10 +356,10 @@ describe("2.3 Hives: placed at random open spots when the game starts (2.10, 6.2
     "never covers a wall at digit %d, for every letter",
     (digit) => {
       for (const [i, letter] of LETTERS.entries()) {
-        const { maze, hives } = createGame(seeds[i], `${letter}${digit}`);
-        for (const h of hives) {
+        const { maze, nests } = createGame(seeds[i], `${letter}${digit}`);
+        for (const h of nests) {
           expect(inside(maze, h), `${letter}${digit}`).toBe(true);
-          expect(clear(maze, hiveBox(h)), `${letter}${digit}`).toBe(true);
+          expect(clear(maze, nestBox(h)), `${letter}${digit}`).toBe(true);
         }
       }
     },
@@ -357,16 +367,16 @@ describe("2.3 Hives: placed at random open spots when the game starts (2.10, 6.2
   );
 
   it(
-    "puts each hive on a spot of its own: no two hives share a cell",
+    "puts each nest on a spot of its own: no two nests share a cell",
     () => {
       const problems: string[] = [];
       for (const seed of seeds) {
-        const { maze, hives } = createGame(seed, "A9");
-        for (let i = 0; i < hives.length; i++) {
-          for (let j = i + 1; j < hives.length; j++) {
-            if (overlaps(maze, hiveBox(hives[i]), hiveBox(hives[j]))) {
+        const { maze, nests } = createGame(seed, "A9");
+        for (let i = 0; i < nests.length; i++) {
+          for (let j = i + 1; j < nests.length; j++) {
+            if (overlaps(maze, nestBox(nests[i]), nestBox(nests[j]))) {
               problems.push(
-                `seed ${seed}: hives at ${hives[i].x},${hives[i].y} and ${hives[j].x},${hives[j].y}`,
+                `seed ${seed}: nests at ${nests[i].x},${nests[i].y} and ${nests[j].x},${nests[j].y}`,
               );
             }
           }
@@ -377,32 +387,32 @@ describe("2.3 Hives: placed at random open spots when the game starts (2.10, 6.2
     SLOW,
   );
 
-  it("starts every hive with no hits taken", () => {
+  it("starts every nest with no hits taken", () => {
     for (const seed of seeds.slice(0, 20)) {
-      for (const h of createGame(seed, "Z9").hives) {
+      for (const h of createGame(seed, "Z9").nests) {
         expect(h.hits).toBe(0);
       }
     }
   });
 
-  it("puts the hives in the same places for the same seed and skill level", () => {
+  it("puts the nests in the same places for the same seed and skill level", () => {
     for (const seed of seeds.slice(0, 20)) {
-      const a = createGame(seed, "B6").hives.map(({ x, y }) => ({ x, y }));
-      const b = createGame(seed, "B6").hives.map(({ x, y }) => ({ x, y }));
+      const a = createGame(seed, "B6").nests.map(({ x, y }) => ({ x, y }));
+      const b = createGame(seed, "B6").nests.map(({ x, y }) => ({ x, y }));
       expect(a).toEqual(b);
     }
   });
 
   it(
-    "puts the hives in different places for different seeds, all over the maze",
+    "puts the nests in different places for different seeds, all over the maze",
     () => {
       const firsts = new Set<string>();
       const blocks = new Set<string>();
       for (const seed of seeds) {
-        const { hives } = createGame(seed, "A9");
-        firsts.add(`${hives[0].x},${hives[0].y}`);
+        const { nests } = createGame(seed, "A9");
+        firsts.add(`${nests[0].x},${nests[0].y}`);
         // The maze is 16 x 20 blocks of 16 x 12 cells (2.10).
-        for (const h of hives) {
+        for (const h of nests) {
           blocks.add(`${Math.floor(h.x / 16)},${Math.floor(h.y / 12)}`);
         }
       }
@@ -413,20 +423,20 @@ describe("2.3 Hives: placed at random open spots when the game starts (2.10, 6.2
   );
 });
 
-describe("2.3 Hives: withstand 19 hits, the 20th destroys the hive (2.5, 6.2)", () => {
-  // The player stands still and holds a fire key. The hive is a few cells beyond the place
+describe("2.3 Nests: withstand 19 hits, the 20th destroys the nest (2.5, 6.2)", () => {
+  // The Vermazer stands still and holds a fire key. The nest is a few cells beyond the place
   // where the shot appears, so every shot hits it within a few moves, until it is destroyed.
-  // The gap is as wide as a snipe, so that no snipe the hive spawns lands on the player, which
+  // The gap is as wide as a Mazerat, so that no Mazerat the nest spawns lands on the Vermazer, which
   // would kill it (WP 11).
   it.each(DIRECTIONS)(
     "fired at %s, it survives 19 hits and is destroyed by the 20th",
     (_name, dx, dy) => {
       const spawn = spawnFor(centre, dx, dy);
-      const at = hiveAhead(spawn, dx, dy, SNIPE_W);
-      // The test's own checks: the hive is open, off the player and off the shot's start.
-      expect(clear(room, hiveBox(at))).toBe(true);
-      expect(overlaps(room, hiveBox(at), playerBox(centre))).toBe(false);
-      expect(overlaps(room, hiveBox(at), shotBox(spawn))).toBe(false);
+      const at = nestAhead(spawn, dx, dy, MAZERAT_W);
+      // The test's own checks: the nest is open, off the Vermazer and off the shot's start.
+      expect(clear(room, nestBox(at))).toBe(true);
+      expect(overlaps(room, nestBox(at), vermazerBox(centre))).toBe(false);
+      expect(overlaps(room, nestBox(at), shotBox(spawn))).toBe(false);
 
       let state = arena(room, centre, [at]);
       const seen: number[] = [];
@@ -435,15 +445,15 @@ describe("2.3 Hives: withstand 19 hits, the 20th destroys the hive (2.5, 6.2)", 
       for (let tick = 1; tick <= (HITS + 5) * FIRE_TICKS; tick++) {
         const before = state;
         state = alone(state, fire(dx, dy));
-        const was = hiveAt(before, at);
-        const now = hiveAt(state, at);
+        const was = nestAt(before, at);
+        const now = nestAt(state, at);
         if (was === undefined) {
-          expect(now, `tick ${tick}: a destroyed hive came back`).toBe(
+          expect(now, `tick ${tick}: a destroyed nest came back`).toBe(
             undefined,
           );
           continue;
         }
-        // Until the hive is destroyed, every shot appears where 2.10 says and hits within a
+        // Until the nest is destroyed, every shot appears where 2.10 says and hits within a
         // few moves, long before the next is fired, so at most one is in flight.
         expect(state.shots.length, `tick ${tick}`).toBeLessThanOrEqual(1);
         if (firedThisTick(before, state)) {
@@ -475,10 +485,10 @@ describe("2.3 Hives: withstand 19 hits, the 20th destroys the hive (2.5, 6.2)", 
   );
 
   it.each(Array.from({ length: HITS }, (_, k) => k))(
-    "a hive that has taken %d hits takes one more from one shot",
+    "a nest that has taken %d hits takes one more from one shot",
     (k) => {
       const spawn = spawnFor(centre, 1, 0);
-      const at = hiveAhead(spawn, 1, 0);
+      const at = nestAhead(spawn, 1, 0);
       let state = arena(room, centre, [at], "A1", k);
       let shots = 0;
       for (let tick = 0; tick < FIRE_TICKS - 1; tick++) {
@@ -490,24 +500,24 @@ describe("2.3 Hives: withstand 19 hits, the 20th destroys the hive (2.5, 6.2)", 
       expect(shots).toBe(1);
       expect(state.shots).toEqual([]);
       if (k + 1 < HITS) {
-        expect(state.hives).toHaveLength(1);
-        expect(state.hives[0]).toMatchObject({ x: at.x, y: at.y, hits: k + 1 });
+        expect(state.nests).toHaveLength(1);
+        expect(state.nests[0]).toMatchObject({ x: at.x, y: at.y, hits: k + 1 });
       } else {
-        expect(state.hives).toEqual([]);
+        expect(state.nests).toEqual([]);
       }
     },
   );
 
   it("is hit by a shot that enters only one cell of its footprint", () => {
-    // Fired up, the shot covers the two columns spawn.x and spawn.x + 1. A hive whose
+    // Fired up, the shot covers the two columns spawn.x and spawn.x + 1. A nest whose
     // footprint shares one of them is hit; one just beside them is passed.
     const spawn = spawnFor(centre, 0, -1);
-    const above = hiveAhead(spawn, 0, -1);
+    const above = nestAhead(spawn, 0, -1);
     const cases: [x: number, hit: boolean][] = [
       [spawn.x + 1, true],
-      [spawn.x - HIVE + 1, true],
+      [spawn.x - NEST + 1, true],
       [spawn.x + 2, false],
-      [spawn.x - HIVE, false],
+      [spawn.x - NEST, false],
     ];
     for (const [x, hit] of cases) {
       const at = { x, y: above.y };
@@ -517,24 +527,24 @@ describe("2.3 Hives: withstand 19 hits, the 20th destroys the hive (2.5, 6.2)", 
         state = step(state, tick === 0 ? fire(0, -1) : NO_INPUT);
         if (state.shots.some((s) => s.y < at.y)) passed = true;
       }
-      const where = `hive at x ${x}`;
-      expect(state.hives[0].hits, where).toBe(hit ? 1 : 0);
+      const where = `nest at x ${x}`;
+      expect(state.nests[0].hits, where).toBe(hit ? 1 : 0);
       expect(passed, where).toBe(!hit);
     }
   });
 
   it("does not stop shots once destroyed", () => {
     const spawn = spawnFor(centre, 1, 0);
-    const at = hiveAhead(spawn, 1, 0);
+    const at = nestAhead(spawn, 1, 0);
     let state = arena(room, centre, [at], "A1", HITS - 1);
     let destroyed = false;
     let through = false;
     for (let tick = 0; tick < 4 * FIRE_TICKS; tick++) {
       state = step(state, fire(1, 0));
-      if (state.hives.length === 0) destroyed = true;
+      if (state.nests.length === 0) destroyed = true;
       if (
         destroyed &&
-        state.shots.some((s) => overlaps(room, shotBox(s), hiveBox(at)))
+        state.shots.some((s) => overlaps(room, shotBox(s), nestBox(at)))
       ) {
         through = true;
       }
@@ -546,7 +556,7 @@ describe("2.3 Hives: withstand 19 hits, the 20th destroys the hive (2.5, 6.2)", 
   it("takes no hit from a shot that a wall stops before it", () => {
     const spawn = spawnFor(centre, 1, 0);
     const at = { x: spawn.x + SHOT + 3, y: centre.y };
-    // A wall column between the place where the shot appears and the hive.
+    // A wall column between the place where the shot appears and the nest.
     const walled = createGrid(64, 48, ({ x, y }) =>
       x === 0 || y === 0 || x === spawn.x + SHOT + 1 ? "wall" : "open",
     );
@@ -554,24 +564,24 @@ describe("2.3 Hives: withstand 19 hits, the 20th destroys the hive (2.5, 6.2)", 
     for (let tick = 0; tick < 5 * FIRE_TICKS; tick++) {
       state = step(state, fire(1, 0));
     }
-    expect(state.hives).toHaveLength(1);
-    expect(state.hives[0].hits).toBe(0);
+    expect(state.nests).toHaveLength(1);
+    expect(state.nests[0].hits).toBe(0);
   });
 
-  it("counts the hits of each hive on its own", () => {
-    const right = hiveAhead(spawnFor(centre, 1, 0), 1, 0);
-    const left = hiveAhead(spawnFor(centre, -1, 0), -1, 0);
+  it("counts the hits of each nest on its own", () => {
+    const right = nestAhead(spawnFor(centre, 1, 0), 1, 0);
+    const left = nestAhead(spawnFor(centre, -1, 0), -1, 0);
     let state = arena(room, centre, [right, left]);
     // Three shots to the right, then two to the left.
     for (let tick = 0; tick < 5 * FIRE_TICKS; tick++) {
       state = step(state, tick < 3 * FIRE_TICKS ? fire(1, 0) : fire(-1, 0));
     }
-    expect(hiveAt(state, right)?.hits).toBe(3);
-    expect(hiveAt(state, left)?.hits).toBe(2);
+    expect(nestAt(state, right)?.hits).toBe(3);
+    expect(nestAt(state, left)?.hits).toBe(2);
   });
 
   it(
-    "keeps every hive in its place",
+    "keeps every nest in its place",
     () => {
       for (const seed of [1, 2, 3]) {
         const game = createGame(seed, "C9");
@@ -579,8 +589,8 @@ describe("2.3 Hives: withstand 19 hits, the 20th destroys the hive (2.5, 6.2)", 
         for (let tick = 0; tick < MINUTE; tick++) {
           state = step(state, NO_INPUT);
         }
-        expect(state.hives.map(({ x, y }) => ({ x, y }))).toEqual(
-          game.hives.map(({ x, y }) => ({ x, y })),
+        expect(state.nests.map(({ x, y }) => ({ x, y }))).toEqual(
+          game.nests.map(({ x, y }) => ({ x, y })),
         );
       }
     },
@@ -588,9 +598,9 @@ describe("2.3 Hives: withstand 19 hits, the 20th destroys the hive (2.5, 6.2)", 
   );
 });
 
-describe("2.3 Hives: spawn continuously, at a fixed interval", () => {
+describe("2.3 Nests: spawn continuously, at a fixed interval", () => {
   it(
-    "a lone hive spawns one snipe at a time, at a fixed interval",
+    "a lone nest spawns one Mazerat at a time, at a fixed interval",
     () => {
       const { ticks, added } = loneSpawns(6);
       expect(ticks).toHaveLength(6);
@@ -603,7 +613,7 @@ describe("2.3 Hives: spawn continuously, at a fixed interval", () => {
   );
 
   it.each([1, 2, 3, 5])(
-    "%d hives each spawn once per interval",
+    "%d nests each spawn once per interval",
     (n) => {
       const interval = spawnInterval();
       const at = Array.from({ length: n }, (_, i) => ({
@@ -615,16 +625,16 @@ describe("2.3 Hives: spawn continuously, at a fixed interval", () => {
       for (let tick = 0; tick < rounds * interval; tick++) {
         state = calm(state, NO_INPUT);
       }
-      // In 4 intervals each hive spawns 4 times, or 3 or 5 depending on where in its
+      // In 4 intervals each nest spawns 4 times, or 3 or 5 depending on where in its
       // interval it started.
-      expect(state.snipes.length).toBeGreaterThanOrEqual(n * (rounds - 1));
-      expect(state.snipes.length).toBeLessThanOrEqual(n * (rounds + 1));
+      expect(state.mazerats.length).toBeGreaterThanOrEqual(n * (rounds - 1));
+      expect(state.mazerats.length).toBeLessThanOrEqual(n * (rounds + 1));
     },
     SLOW,
   );
 
   it(
-    "every hive of a new game spawns, all over the maze",
+    "every nest of a new game spawns, all over the maze",
     () => {
       const interval = spawnInterval();
       const game = createGame(11, "A9");
@@ -632,9 +642,9 @@ describe("2.3 Hives: spawn continuously, at a fixed interval", () => {
       for (let tick = 0; tick < 3 * interval; tick++) {
         state = calm(state, NO_INPUT);
       }
-      const n = game.hives.length;
-      expect(state.snipes.length).toBeGreaterThanOrEqual(2 * n);
-      expect(state.snipes.length).toBeLessThanOrEqual(4 * n);
+      const n = game.nests.length;
+      expect(state.mazerats.length).toBeGreaterThanOrEqual(2 * n);
+      expect(state.mazerats.length).toBeLessThanOrEqual(4 * n);
     },
     SLOW,
   );
@@ -645,41 +655,41 @@ describe("2.3 Hives: spawn continuously, at a fixed interval", () => {
       const interval = spawnInterval();
       // Digit 1 allows 10 enemies.
       let state = until(arena(room, { x: 4, y: 4 }, [{ x: 40, y: 30 }]), 10);
-      expect(state.snipes).toHaveLength(10);
-      // Three snipes leave the map.
-      state = { ...state, snipes: state.snipes.slice(3) };
+      expect(state.mazerats).toHaveLength(10);
+      // Three Mazerats leave the map.
+      state = { ...state, mazerats: state.mazerats.slice(3) };
       for (let tick = 0; tick < 5 * interval; tick++) {
         state = calm(state, NO_INPUT);
-        expect(state.snipes.length).toBeLessThanOrEqual(10);
+        expect(state.mazerats.length).toBeLessThanOrEqual(10);
       }
-      expect(state.snipes).toHaveLength(10);
+      expect(state.mazerats).toHaveLength(10);
     },
     SLOW,
   );
 });
 
-describe("2.3 Hives / 2.6 Skill level: the number of enemies never exceeds the digit's maximum (6.2)", () => {
+describe("2.3 Nests / 2.6 Skill level: the number of enemies never exceeds the digit's maximum (6.2)", () => {
   it(
-    "fills the map up to the maximum and no further, with one hive",
+    "fills the map up to the maximum and no further, with one nest",
     () => {
       const interval = spawnInterval();
       let state = arena(room, { x: 4, y: 4 }, [{ x: 40, y: 30 }]);
       let most = 0;
       for (let tick = 0; tick < 15 * interval; tick++) {
         state = calm(state, NO_INPUT);
-        most = Math.max(most, state.snipes.length);
+        most = Math.max(most, state.mazerats.length);
       }
       expect(most).toBe(MAX_ENEMIES[0]);
-      expect(state.snipes).toHaveLength(MAX_ENEMIES[0]);
+      expect(state.mazerats).toHaveLength(MAX_ENEMIES[0]);
     },
     SLOW,
   );
 
   it(
-    "does not exceed it when more hives are due to spawn than there is room for",
+    "does not exceed it when more nests are due to spawn than there is room for",
     () => {
-      // Ten hives (those of a digit 9 game) under the maximum of digit 1, 10 enemies: when
-      // they all spawn on the same tick, only as many snipes appear as the maximum allows.
+      // Ten nests (those of a digit 9 game) under the maximum of digit 1, 10 enemies: when
+      // they all spawn on the same tick, only as many Mazerats appear as the maximum allows.
       const interval = spawnInterval();
       const nine = createGame(31, "A9");
       for (const [skill, max] of [
@@ -690,23 +700,23 @@ describe("2.3 Hives / 2.6 Skill level: the number of enemies never exceeds the d
         let state: GameState = {
           ...createGame(31, skill),
           maze: nine.maze,
-          player: nine.player,
-          hives: nine.hives,
-          snipes: [],
+          vermazer: nine.vermazer,
+          nests: nine.nests,
+          mazerats: [],
           shots: [],
         };
-        expect(state.hives).toHaveLength(10);
+        expect(state.nests).toHaveLength(10);
         let most = 0;
         for (let tick = 0; tick < 6 * interval; tick++) {
           state = calm(state, NO_INPUT);
-          most = Math.max(most, state.snipes.length);
+          most = Math.max(most, state.mazerats.length);
           expect(
-            state.snipes.length,
+            state.mazerats.length,
             `${skill}, tick ${tick}`,
           ).toBeLessThanOrEqual(max);
         }
         expect(most, skill).toBe(max);
-        expect(state.snipes, skill).toHaveLength(max);
+        expect(state.mazerats, skill).toHaveLength(max);
       }
     },
     SLOW,
@@ -715,33 +725,33 @@ describe("2.3 Hives / 2.6 Skill level: the number of enemies never exceeds the d
   it("spawns nothing while the map is at the maximum", () => {
     const interval = spawnInterval();
     let state = until(arena(room, { x: 4, y: 4 }, [{ x: 40, y: 30 }]), 10);
-    expect(state.snipes).toHaveLength(10);
-    // More hives join; the map is still full.
+    expect(state.mazerats).toHaveLength(10);
+    // More nests join; the map is still full.
     state = {
       ...state,
-      hives: [
-        ...state.hives,
+      nests: [
+        ...state.nests,
         ...arena(room, { x: 4, y: 4 }, [
           { x: 10, y: 30 },
           { x: 20, y: 30 },
-        ]).hives,
+        ]).nests,
       ],
     };
     for (let tick = 0; tick < 4 * interval; tick++) {
       state = calm(state, NO_INPUT);
-      expect(state.snipes).toHaveLength(10);
+      expect(state.mazerats).toHaveLength(10);
     }
   });
 });
 
-describe("2.3 Hives: a destroyed hive stops spawning; the snipes it spawned stay (6.2)", () => {
+describe("2.3 Nests: a destroyed nest stops spawning; the Mazerats it spawned stay (6.2)", () => {
   it(
     "spawns no more after the 20th hit, while an undamaged twin keeps spawning",
     () => {
       const interval = spawnInterval();
-      // The player fires up through a hole in a wall across the room, just as wide as its
-      // shot, at the hive right beyond the wall. The snipes the hive spawns, 4 cells wide,
-      // cannot come through the hole to the player, which touching would kill (WP 11).
+      // The Vermazer fires up through a hole in a wall across the room, just as wide as its
+      // shot, at the nest right beyond the wall. The Mazerats the nest spawns, 4 cells wide,
+      // cannot come through the hole to the Vermazer, which touching would kill (WP 11).
       const spawn = spawnFor(centre, 0, -1);
       const wallRow = spawn.y - 1;
       const walled = createGrid(64, 48, ({ x, y }) =>
@@ -751,102 +761,103 @@ describe("2.3 Hives: a destroyed hive stops spawning; the snipes it spawned stay
           ? "wall"
           : "open",
       );
-      const at = { x: spawn.x, y: wallRow - HIVE };
-      expect(clear(walled, hiveBox(at))).toBe(true);
+      const at = { x: spawn.x, y: wallRow - NEST };
+      expect(clear(walled, nestBox(at))).toBe(true);
       // Digit 9 allows 150 enemies, so the map is never full here.
       let state = until(arena(walled, centre, [at], "A9"), 2);
-      expect(state.snipes.length).toBeGreaterThanOrEqual(2);
+      expect(state.mazerats.length).toBeGreaterThanOrEqual(2);
       let twin = state;
 
-      // Fire until the hive is destroyed. Snipes that wander into the line of fire take some
+      // Fire until the nest is destroyed. Mazerats that wander into the line of fire take some
       // of the shots (2.4), so there is time for more than 20.
       let destroyedAt = -1;
       for (let tick = 0; tick < (HITS + 40) * FIRE_TICKS; tick++) {
         const before = state;
         state = calm(state, fire(0, -1));
         twin = calm(twin, NO_INPUT);
-        if (before.hives.length === 1 && state.hives.length === 0) {
+        if (before.nests.length === 1 && state.nests.length === 0) {
           destroyedAt = tick;
-          // The snipes it spawned stay.
-          expect(state.snipes.length).toBe(before.snipes.length);
+          // The Mazerats it spawned stay.
+          expect(state.mazerats.length).toBe(before.mazerats.length);
         }
         if (destroyedAt >= 0) break;
       }
       expect(destroyedAt).toBeGreaterThanOrEqual(0);
 
-      const left = state.snipes.length;
-      const twinBefore = twin.snipes.length;
+      const left = state.mazerats.length;
+      const twinBefore = twin.mazerats.length;
       for (let tick = 0; tick < 5 * interval; tick++) {
         state = calm(state, NO_INPUT);
         twin = calm(twin, NO_INPUT);
-        expect(state.snipes.length, `tick ${tick}`).toBeLessThanOrEqual(left);
-        expect(state.hives).toEqual([]);
+        expect(state.mazerats.length, `tick ${tick}`).toBeLessThanOrEqual(left);
+        expect(state.nests).toEqual([]);
       }
-      expect(state.snipes).toHaveLength(left);
-      // Guard: without the hits, the hive would have spawned in that time.
-      expect(twin.snipes.length).toBeGreaterThan(twinBefore);
+      expect(state.mazerats).toHaveLength(left);
+      // Guard: without the hits, the nest would have spawned in that time.
+      expect(twin.mazerats.length).toBeGreaterThan(twinBefore);
     },
     SLOW,
   );
 
   it(
-    "the other hives keep spawning",
+    "the other nests keep spawning",
     () => {
       const interval = spawnInterval();
       const spawn = spawnFor(centre, 1, 0);
-      const target = hiveAhead(spawn, 1, 0);
+      const target = nestAhead(spawn, 1, 0);
       const other = { x: 8, y: 36 };
       let state = arena(room, centre, [target, other], "A9", 0);
       state = {
         ...state,
-        hives: state.hives.map((h) =>
+        nests: state.nests.map((h) =>
           same(h, target) ? { ...h, hits: HITS - 1 } : h,
         ),
       };
       for (let tick = 0; tick < FIRE_TICKS; tick++) {
         state = calm(state, tick === 0 ? fire(1, 0) : NO_INPUT);
       }
-      expect(state.hives.map(({ x, y }) => ({ x, y }))).toEqual([other]);
-      const before = state.snipes.length;
+      expect(state.nests.map(({ x, y }) => ({ x, y }))).toEqual([other]);
+      const before = state.mazerats.length;
       for (let tick = 0; tick < 3 * interval; tick++) {
         state = calm(state, NO_INPUT);
       }
-      expect(state.snipes.length - before).toBeGreaterThanOrEqual(2);
-      expect(state.snipes.length - before).toBeLessThanOrEqual(4);
+      expect(state.mazerats.length - before).toBeGreaterThanOrEqual(2);
+      expect(state.mazerats.length - before).toBeLessThanOrEqual(4);
     },
     SLOW,
   );
 });
 
-describe("2.3 Hives / 2.10 Sizes: a spawned snipe's footprint never covers a wall (6.2)", () => {
-  // Hives in tight places, some across the edges of the grid. Every snipe on the map is
-  // checked on every tick. The player is in a pocket of its own, walled off from the snipes
+describe("2.3 Nests / 2.10 Sizes: a spawned Mazerat's footprint never covers a wall (6.2)", () => {
+  // Nests in tight places, some across the edges of the grid. Every Mazerat on the map is
+  // checked on every tick. The Vermazer is in a pocket of its own, walled off from the Mazerats
   // and their shots, which would kill it (WP 11).
   function check(
     name: string,
     maze: Grid,
-    player: Point,
-    hives: readonly Point[],
+    vermazer: Point,
+    nests: readonly Point[],
   ): number {
-    for (const h of hives) {
-      expect(clear(maze, hiveBox(h)), `${name}: the test's hive`).toBe(true);
+    for (const h of nests) {
+      expect(clear(maze, nestBox(h)), `${name}: the test's nest`).toBe(true);
     }
-    expect(clear(maze, playerBox(player)), `${name}: the test's player`).toBe(
-      true,
-    );
+    expect(
+      clear(maze, vermazerBox(vermazer)),
+      `${name}: the test's Vermazer`,
+    ).toBe(true);
     const interval = spawnInterval();
-    let state = arena(maze, player, hives, "A9");
+    let state = arena(maze, vermazer, nests, "A9");
     let most = 0;
     for (let tick = 0; tick < 6 * interval; tick++) {
       state = step(state, NO_INPUT);
-      for (const s of state.snipes) {
-        expect(inside(maze, s), `${name}: snipe at ${s.x},${s.y}`).toBe(true);
+      for (const s of state.mazerats) {
+        expect(inside(maze, s), `${name}: Mazerat at ${s.x},${s.y}`).toBe(true);
         expect(
-          clear(maze, snipeBox(s)),
-          `${name}: snipe on a wall at ${s.x},${s.y}, tick ${tick}`,
+          clear(maze, mazeratBox(s)),
+          `${name}: Mazerat on a wall at ${s.x},${s.y}, tick ${tick}`,
         ).toBe(true);
       }
-      most = Math.max(most, state.snipes.length);
+      most = Math.max(most, state.mazerats.length);
     }
     return most;
   }
@@ -882,9 +893,9 @@ describe("2.3 Hives / 2.10 Sizes: a spawned snipe's footprint never covers a wal
   );
 
   it(
-    "in a pocket that only just holds the hive",
+    "in a pocket that only just holds the nest",
     () => {
-      // A 4 x 4 pocket for the hive, and a room for the player far from it.
+      // A 4 x 4 pocket for the nest, and a room for the Vermazer far from it.
       const maze = createGrid(40, 30, ({ x, y }) =>
         (x >= 20 && x <= 23 && y >= 10 && y <= 13) ||
         (x >= 2 && x <= 9 && y >= 2 && y <= 9)
@@ -907,9 +918,9 @@ describe("2.3 Hives / 2.10 Sizes: a spawned snipe's footprint never covers a wal
           rng = next;
           return Math.floor(value * n);
         };
-        // The player's pocket, 4 x 4 open cells in the middle of a walled-off corner.
+        // The Vermazer's pocket, 4 x 4 open cells in the middle of a walled-off corner.
         const corner: Box = { x: 40, y: 32, width: 8, height: 8 };
-        const pocket: Box = { x: 42, y: 34, width: PLAYER, height: PLAYER };
+        const pocket: Box = { x: 42, y: 34, width: VERMAZER, height: VERMAZER };
         const within = (b: Box, p: Point): boolean =>
           p.x >= b.x &&
           p.x < b.x + b.width &&
@@ -920,15 +931,15 @@ describe("2.3 Hives / 2.10 Sizes: a spawned snipe's footprint never covers a wal
           if (!within(corner, p)) return cell;
           return within(pocket, p) ? "open" : "wall";
         });
-        // The open spots for three hives, none sharing a cell, outside the corner.
+        // The open spots for three nests, none sharing a cell, outside the corner.
         const spots: Point[] = [];
         for (let y = 0; y < maze.height && spots.length < 3; y++) {
           for (let x = 0; x < maze.width && spots.length < 3; x++) {
             const p = { x, y };
             if (
-              clear(maze, hiveBox(p)) &&
-              !overlaps(maze, hiveBox(p), corner) &&
-              spots.every((q) => !overlaps(maze, hiveBox(p), hiveBox(q)))
+              clear(maze, nestBox(p)) &&
+              !overlaps(maze, nestBox(p), corner) &&
+              spots.every((q) => !overlaps(maze, nestBox(p), nestBox(q)))
             ) {
               spots.push(p);
             }
@@ -943,7 +954,7 @@ describe("2.3 Hives / 2.10 Sizes: a spawned snipe's footprint never covers a wal
   );
 
   it(
-    "in generated mazes, with many snipes on the map",
+    "in generated mazes, with many Mazerats on the map",
     () => {
       for (const [seed, skill] of [
         [5, "A4"],
@@ -953,10 +964,10 @@ describe("2.3 Hives / 2.10 Sizes: a spawned snipe's footprint never covers a wal
         for (let tick = 0; tick < 10 * spawnInterval(); tick++) {
           state = step(state, NO_INPUT);
         }
-        expect(state.snipes.length).toBeGreaterThan(0);
-        for (const s of state.snipes) {
+        expect(state.mazerats.length).toBeGreaterThan(0);
+        for (const s of state.mazerats) {
           expect(inside(state.maze, s)).toBe(true);
-          expect(clear(state.maze, snipeBox(s)), `${s.x},${s.y}`).toBe(true);
+          expect(clear(state.maze, mazeratBox(s)), `${s.x},${s.y}`).toBe(true);
         }
       }
     },
@@ -964,20 +975,20 @@ describe("2.3 Hives / 2.10 Sizes: a spawned snipe's footprint never covers a wal
   );
 });
 
-describe("2.3 Hives: the colour changes as a hive takes damage", () => {
-  // The colours for 0 to 19 hits taken, the hits a live hive can have.
+describe("2.3 Nests: the colour changes as a nest takes damage", () => {
+  // The colours for 0 to 19 hits taken, the hits a live nest can have.
   function colours(): string[] {
-    return Array.from({ length: HITS }, (_, hits) => hiveColour(hits));
+    return Array.from({ length: HITS }, (_, hits) => nestColour(hits));
   }
 
-  it("gives a colour for every number of hits a live hive can have taken", () => {
+  it("gives a colour for every number of hits a live nest can have taken", () => {
     for (const colour of colours()) {
       expect(typeof colour).toBe("string");
       expect(colour.length).toBeGreaterThan(0);
     }
   });
 
-  it("draws a hive close to breaking in another colour than a new one", () => {
+  it("draws a nest close to breaking in another colour than a new one", () => {
     const all = colours();
     expect(all[HITS - 1]).not.toBe(all[0]);
   });

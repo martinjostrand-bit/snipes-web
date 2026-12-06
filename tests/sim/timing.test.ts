@@ -20,7 +20,7 @@ import { playOn as step } from "../play-on";
 // and scripted input in which keys are pressed and released at random, often for only a tick
 // or two. Every tick is checked against the test's own model of the speed rules:
 //
-// - The player steps on the first tick a direction is held, the previous wait is over and a
+// - The Vermazer steps on the first tick a direction is held, the previous wait is over and a
 //   move is possible (2.2, 2.10); after a step it waits 2 more ticks, or 1 if Space was held at
 //   that step. Staying put does not use up a step.
 // - Every shot in flight steps exactly one cell along its line on ticks 1, 3, 5, 6, 8, 10,
@@ -30,11 +30,11 @@ import { playOn as step } from "../play-on";
 //   down), which includes a corner gap (2.1, 2.5, 2.10).
 // - A shot fires on a tick a fire key is held, Space is not held and at least 13 ticks have
 //   passed since the last shot, unless a wall is where it would start; then it uses no time.
-//   It appears just outside the player's footprint (2.10), before or after this tick's step.
+//   It appears just outside the Vermazer's footprint (2.10), before or after this tick's step.
 
 type Axis = InputState["moveX"];
 
-const PLAYER = 4; // the player's footprint is PLAYER x PLAYER cells (2.10)
+const VERMAZER = 4; // the Vermazer's footprint is VERMAZER x VERMAZER cells (2.10)
 const SHOT = 2; // a shot's footprint is SHOT x SHOT cells (2.10)
 const STEP_TICKS = 3;
 const FAST_STEP_TICKS = 2;
@@ -78,10 +78,10 @@ function same(a: Point, b: Point): boolean {
 }
 
 function at(state: GameState): Point {
-  return { x: state.player.x, y: state.player.y };
+  return { x: state.vermazer.x, y: state.vermazer.y };
 }
 
-// The only position the player may move to from `from` with `input` held (2.1, 2.2, 2.10),
+// The only position the Vermazer may move to from `from` with `input` held (2.1, 2.2, 2.10),
 // or null if it must stay put.
 function allowedMove(
   maze: Grid,
@@ -89,7 +89,7 @@ function allowedMove(
   { moveX, moveY }: InputState,
 ): Point | null {
   const open = (dx: number, dy: number): boolean =>
-    fits(maze, { x: from.x + dx, y: from.y + dy }, PLAYER);
+    fits(maze, { x: from.x + dx, y: from.y + dy }, VERMAZER);
   const to = (dx: number, dy: number): Point =>
     wrap(maze, { x: from.x + dx, y: from.y + dy });
 
@@ -105,11 +105,21 @@ function allowedMove(
   return null;
 }
 
-// Spec 2.10: where a player's shot appears, wrapped into the grid.
-function spawnFor(maze: Grid, player: Point, dx: number, dy: number): Point {
+// Spec 2.10: where a Vermazer's shot appears, wrapped into the grid.
+function spawnFor(maze: Grid, vermazer: Point, dx: number, dy: number): Point {
   return wrap(maze, {
-    x: dx < 0 ? player.x - SHOT : dx > 0 ? player.x + PLAYER : player.x + 1,
-    y: dy < 0 ? player.y - SHOT : dy > 0 ? player.y + PLAYER : player.y + 1,
+    x:
+      dx < 0
+        ? vermazer.x - SHOT
+        : dx > 0
+          ? vermazer.x + VERMAZER
+          : vermazer.x + 1,
+    y:
+      dy < 0
+        ? vermazer.y - SHOT
+        : dy > 0
+          ? vermazer.y + VERMAZER
+          : vermazer.y + 1,
   });
 }
 
@@ -126,7 +136,7 @@ function shotBlocked(maze: Grid, p: Point, dx: number, dy: number): boolean {
 }
 
 // Plays `ticks` ticks, holding new keys every 1 to `hold` ticks. Three times in four the
-// movement keys are a straight direction in which the footprint has room, so the player gets
+// movement keys are a straight direction in which the footprint has room, so the Vermazer gets
 // around; otherwise any direction or none. Space is held one time in three, and a fire key
 // (any of the 8 directions) two times in three.
 function play(
@@ -155,8 +165,8 @@ function play(
       const room = STRAIGHT.filter(([dx, dy]) =>
         fits(
           state.maze,
-          { x: state.player.x + dx, y: state.player.y + dy },
-          PLAYER,
+          { x: state.vermazer.x + dx, y: state.vermazer.y + dy },
+          VERMAZER,
         ),
       );
       if (room.length > 0) {
@@ -195,11 +205,11 @@ function roomiest(maze: Grid): Point {
   let best = -1;
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
-      if (!fits(maze, { x, y }, PLAYER)) continue;
+      if (!fits(maze, { x, y }, VERMAZER)) continue;
       let around = 0;
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
-          if (fits(maze, { x: x + dx, y: y + dy }, PLAYER)) around++;
+          if (fits(maze, { x: x + dx, y: y + dy }, VERMAZER)) around++;
         }
       }
       if (around > best) {
@@ -238,7 +248,7 @@ function checkSteps(start: GameState, seed: number): StepReport {
     const expected = due && target !== null ? target : from;
     if (!same(at(after), expected)) {
       problems.push(
-        `tick ${tick}: ${from.x},${from.y} -> ${after.player.x},${after.player.y} holding ${input.moveX},${input.moveY}${input.fast ? " with Space" : ""}, expected ${expected.x},${expected.y} (next step due on tick ${ready})`,
+        `tick ${tick}: ${from.x},${from.y} -> ${after.vermazer.x},${after.vermazer.y} holding ${input.moveX},${input.moveY}${input.fast ? " with Space" : ""}, expected ${expected.x},${expected.y} (next step due on tick ${ready})`,
       );
     }
     if (target !== null && !due) waited++;
@@ -253,18 +263,18 @@ function checkSteps(start: GameState, seed: number): StepReport {
   return { problems, moves, waited, blocked, fastMoves };
 }
 
-describe("2.2 Player: steps exactly on the ticks the speed rule allows (4.3)", () => {
+describe("2.2 Vermazer: steps exactly on the ticks the speed rule allows (4.3)", () => {
   it.each(SEEDS)(
     "in a generated maze, keys pressed and released at random (seed %d)",
     (seed) => {
-      // Without hives or snipes, which would kill the player and move it to a new place
+      // Without nests or Mazerats, which would kill the Vermazer and move it to a new place
       // (WP 11).
       const report = checkSteps(
-        { ...createGame(seed), hives: [], snipes: [] },
+        { ...createGame(seed), nests: [], mazerats: [] },
         seed,
       );
       expect(report.problems).toEqual([]);
-      // Guards: the player got around, at both speeds, and the wait and walls both held it.
+      // Guards: the Vermazer got around, at both speeds, and the wait and walls both held it.
       expect(report.moves).toBeGreaterThan(200);
       expect(report.fastMoves).toBeGreaterThan(50);
       expect(report.waited).toBeGreaterThan(200);
@@ -282,9 +292,9 @@ describe("2.2 Player: steps exactly on the ticks the speed rule allows (4.3)", (
         {
           ...game,
           maze,
-          player: { ...game.player, x: start.x, y: start.y },
-          hives: [],
-          snipes: [],
+          vermazer: { ...game.vermazer, x: start.x, y: start.y },
+          nests: [],
+          mazerats: [],
         },
         seed + 1,
       );
@@ -300,8 +310,8 @@ describe("2.5 Bullets: shot speed and fire rate over whole games (2.2, 4.3)", ()
   it.each(SEEDS)(
     "in a generated maze, moving and firing at random (seed %d)",
     (seed) => {
-      // Without hives or snipes (WP 09), so that only walls stop the shots.
-      const game: GameState = { ...createGame(seed), hives: [], snipes: [] };
+      // Without nests or Mazerats (WP 09), so that only walls stop the shots.
+      const game: GameState = { ...createGame(seed), nests: [], mazerats: [] };
       const maze = game.maze;
       const problems: string[] = [];
       let lastShot: number | undefined;
@@ -380,7 +390,7 @@ describe("2.5 Bullets: shot speed and fire rate over whole games (2.2, 4.3)", ()
           } else if (s.dx !== input.fireX || s.dy !== input.fireY) {
             problems.push(`${what}, fire keys ${input.fireX},${input.fireY}`);
           } else if (!spawns.some((p) => same(p, s))) {
-            problems.push(`${what}, not just outside the player`);
+            problems.push(`${what}, not just outside the Vermazer`);
           }
         }
         for (const s of added) age(key(s), 0);
