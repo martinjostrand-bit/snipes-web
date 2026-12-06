@@ -2,7 +2,7 @@ import type { Point } from "../core/grid";
 import { createRng, nextFloat, type Rng } from "../core/rng";
 import type { GameState } from "../core/state";
 
-// Spec 3: the Vermazer, Mazerat and ghost sprites, flat-vector redraws of the original's
+// Spec 3: the Vermazer, Mazerat, ghost and shot sprites, flat-vector redraws of the original's
 // characters, and the looks they are drawn with: blinks, eyebrows and open mouths. Each sprite
 // is drawn over its footprint, whose top-left corner is the context's origin, at 16 pixels per
 // cell; its shapes are given in a reference frame, scaled uniformly to fit and centred.
@@ -22,6 +22,10 @@ const DARK = "#05070d";
 const GLINT = "#b8ffc8";
 const TEETH = "#e8eef5";
 const ARROW = "#8dffa6";
+
+// Spec 3 (Shots) colours.
+const SNOWFLAKE = "#9fdcff";
+const CIRCLE = "#ffd84a";
 
 // Spec 3: an open mouth's bottom edge and lower teeth are drawn this much lower.
 const MOUTH_DROP = 6;
@@ -162,8 +166,18 @@ export function drawMazerat(
 ): void {
   const facesRight = dir.dx < 0;
   drawHead(ctx, facesRight ? 2 * CELL_PX : 0, look);
+  drawArrow(ctx, facesRight ? CELL_PX : 3 * CELL_PX, dir);
+}
+
+// Spec 3: the Mazerat's arrow at the head's scale, its centre (124, 45) on (`x`, CELL_PX)
+// pixels from the context's origin, turned to the direction `dir`.
+function drawArrow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  dir: { readonly dx: number; readonly dy: number },
+): void {
   ctx.save();
-  ctx.translate(facesRight ? CELL_PX : 3 * CELL_PX, CELL_PX);
+  ctx.translate(x, CELL_PX);
   ctx.rotate(Math.atan2(dir.dy, dir.dx));
   // The head's scale: its 100 reference units across fill 2 cells.
   ctx.scale((2 * CELL_PX) / 100, (2 * CELL_PX) / 100);
@@ -179,6 +193,52 @@ export function drawGhost(
   look: { blinking: boolean },
 ): void {
   drawHead(ctx, 0, { ...look, mouthOpen: false });
+}
+
+// Spec 3: the Vermazer's `n`-th shot in its game over its 2 x 2 cells, in a reference frame in
+// which they span 0-100: the 1st, 3rd, 5th ... a snowflake of three bars with two branches on
+// each of its six arms, the 2nd, 4th ... a disc.
+export function drawVermazerShot(
+  ctx: CanvasRenderingContext2D,
+  n: number,
+): void {
+  inFrame(ctx, 100, 100, 0, 2 * CELL_PX, 2 * CELL_PX, () => {
+    if (n % 2 === 0) {
+      ctx.fillStyle = CIRCLE;
+      ctx.beginPath();
+      ctx.arc(50, 50, 30, 0, 2 * Math.PI);
+      ctx.fill();
+      return;
+    }
+    // Each arm along the x axis of its own frame, turned clockwise on screen.
+    const turned = (degrees: number, draw: () => void): void => {
+      ctx.save();
+      ctx.rotate((degrees * Math.PI) / 180);
+      draw();
+      ctx.restore();
+    };
+    ctx.translate(50, 50);
+    for (const degrees of [90, 30, 150]) {
+      turned(degrees, () => box(ctx, SNOWFLAKE, -44, -5, 88, 10));
+    }
+    for (let arm = 30; arm < 360; arm += 60) {
+      turned(arm, () => {
+        ctx.translate(26, 0);
+        for (const side of [60, -60]) {
+          turned(side, () => box(ctx, SNOWFLAKE, 0, -4, 20, 8));
+        }
+      });
+    }
+  });
+}
+
+// Spec 3: a Mazerat's shot over its 2 x 2 cells: the Mazerat's arrow, centred on them and
+// turned to the shot's direction `dir`.
+export function drawMazeratShot(
+  ctx: CanvasRenderingContext2D,
+  dir: { readonly dx: number; readonly dy: number },
+): void {
+  drawArrow(ctx, CELL_PX, dir);
 }
 
 // --- Looks -----------------------------------------------------------------------------------

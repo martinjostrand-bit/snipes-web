@@ -143,6 +143,9 @@ export interface GameState {
   /** Spec 3: the identities of the Mazerats whose shot appeared on this tick, for drawing their
    * mouths. The rules never read it. */
   readonly fired: readonly number[];
+  /** Spec 3: the Vermazer's shots fired so far in the game, for numbering them. The rules never
+   * read it. */
+  readonly shotsFired: number;
 }
 
 // Spec 2.3 and 2.6: a new game at a skill level such as "A1"; anything other than a letter
@@ -186,6 +189,7 @@ export function createGame(seed: number, skill = DEFAULT_SKILL): GameState {
     },
     nextId: 0,
     fired: [],
+    shotsFired: 0,
   };
 }
 
@@ -405,7 +409,8 @@ export function step(state: GameState, input: InputState): GameState {
   }
   return {
     ...next,
-    shots: [...flying.shots, shot],
+    shots: [...flying.shots, { ...shot, number: state.shotsFired + 1 }],
+    shotsFired: state.shotsFired + 1,
     reload: FIRE_TICKS - 1,
     aim: { x: shot.dx, y: shot.dy },
   };
