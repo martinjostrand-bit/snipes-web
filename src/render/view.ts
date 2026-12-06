@@ -9,6 +9,8 @@ import {
   drawGhost,
   drawVermazer,
   drawMazerat,
+  drawMazeratShot,
+  drawVermazerShot,
   ghostLook,
   vermazerLook,
   mazeratLook,
@@ -28,9 +30,6 @@ const VERMAZER_ROW = (VIEW_ROWS - VERMAZER_SIZE) / 2;
 
 const FLOOR = "#0b0e17";
 const WALL = "#3d6ee8";
-// A shot's glow: its white core fades through `glow` to nothing at its edge.
-const VERMAZER_SHOT = { glow: "#7fe0ff", edge: "rgba(127, 224, 255, 0)" };
-const MAZERAT_SHOT = { glow: "#ff5a8c", edge: "rgba(255, 90, 140, 0)" };
 // Spec 2.3: a nest's colour for 0-4, 5-9, 10-14 and 15-19 hits taken.
 const NEST_STAGES = ["#30d0d0", "#40c040", "#f08c20", "#f03c3c"];
 const LABEL = "#ccc";
@@ -132,12 +131,16 @@ export function drawGame(
       drawGhost(ctx, ghostLook(looks, state, i)),
     );
   });
-  for (const p of drawn.shots) {
-    place(p, SHOT_SIZE, SHOT_SIZE, () => drawShot(ctx, VERMAZER_SHOT));
-  }
-  for (const p of drawn.mazeratShots) {
-    place(p, SHOT_SIZE, SHOT_SIZE, () => drawShot(ctx, MAZERAT_SHOT));
-  }
+  state.shots.forEach((shot, i) => {
+    place(drawn.shots[i], SHOT_SIZE, SHOT_SIZE, () =>
+      drawVermazerShot(ctx, shot.number ?? 1),
+    );
+  });
+  state.mazeratShots.forEach((shot, i) => {
+    place(drawn.mazeratShots[i], SHOT_SIZE, SHOT_SIZE, () =>
+      drawMazeratShot(ctx, shot),
+    );
+  });
   // Spec 2.2: the Vermazer is not shown while it is out of play, between death and respawn.
   if (state.respawn === 0) {
     ctx.translate(VERMAZER_COL * CELL_PX, (VERMAZER_ROW + 1) * CELL_PX);
@@ -149,7 +152,8 @@ export function drawGame(
 // Spec 4.3: the sprite preview, `?preview=sprites`: the sprites still on the dark background,
 // each centred in a slot of 6 x 6 cells, in rows of 9 slots from the top-left corner: the
 // Vermazer without and with eyebrows, each in the 8 directions and then before the first shot;
-// a Mazerat with its mouth shut and open, in the 8 directions; and a ghost.
+// a Mazerat with its mouth shut and open, in the 8 directions; a ghost; the Vermazer's
+// snowflake and circle shots; and a Mazerat's shot in the 8 directions.
 export function drawPreview(ctx: CanvasRenderingContext2D): void {
   const slot = 6 * CELL_PX;
   const directions = [
@@ -197,6 +201,12 @@ export function drawPreview(ctx: CanvasRenderingContext2D): void {
   inSlot(0, 4, GHOST_SIZE, GHOST_SIZE, () =>
     drawGhost(ctx, { blinking: false }),
   );
+  [1, 2].forEach((n, col) => {
+    inSlot(col, 5, SHOT_SIZE, SHOT_SIZE, () => drawVermazerShot(ctx, n));
+  });
+  directions.forEach((dir, col) => {
+    inSlot(col, 6, SHOT_SIZE, SHOT_SIZE, () => drawMazeratShot(ctx, dir));
+  });
 }
 
 // Where a footprint of `width` x `height` cells at `p` is drawn, in canvas pixels, or undefined
@@ -265,7 +275,7 @@ function disc(
   x: number,
   y: number,
   radius: number,
-  colour: string | CanvasGradient,
+  colour: string,
 ): void {
   ctx.fillStyle = colour;
   ctx.beginPath();
@@ -291,19 +301,6 @@ function drawNest(ctx: CanvasRenderingContext2D, nest: Nest): void {
   ctx.stroke();
   if (Math.floor(nest.wait / 8) % 2 !== 0) ctx.globalAlpha = 0.35;
   disc(ctx, 32, 32, 12, colour);
-}
-
-// Spec 3: a small round glowing shot, over its 2 x 2 cells (32 x 32 pixels).
-function drawShot(
-  ctx: CanvasRenderingContext2D,
-  colours: { glow: string; edge: string },
-): void {
-  const glow = ctx.createRadialGradient(16, 16, 0, 16, 16, 12);
-  glow.addColorStop(0, "#fff");
-  glow.addColorStop(0.35, "#fff");
-  glow.addColorStop(0.6, colours.glow);
-  glow.addColorStop(1, colours.edge);
-  disc(ctx, 16, 16, 12, glow);
 }
 
 // Spec 3: the HUD, one line of `text` in the row above the view.

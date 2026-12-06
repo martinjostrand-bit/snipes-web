@@ -8,11 +8,16 @@ import type { Point } from "../src/core/grid";
 // - a rectangle (`rect`, `fillRect`, or `roundRect` with one radius for every corner) drawn
 //   with no rotation is a `rect`, with its radius (0 for a plain rectangle);
 // - a polygon (`moveTo` and `lineTo`), and a rectangle drawn turned, is a `poly`, its corners
-//   in order.
+//   in order;
+// - a full circle (`arc`, or `ellipse` with equal radii, over a whole turn, on its own in its
+//   sub-path or after a `moveTo` to its centre or its starting point) drawn with a uniform
+//   scale is a `circle`, its centre and radius. (A rounded square whose radius is half its
+//   side is a circle too: see sameShape.)
 //
 // A fill of a path with several sub-paths records one shape for each, in order. Anything that
 // is not a flat fill of such a shape is listed in `problems`: a stroke, text, an image, a
-// curve (`arc`, `arcTo`, `ellipse`, `bezierCurveTo`, `quadraticCurveTo`), a gradient or
+// curve that is not such a circle (`arc`, `arcTo`, `ellipse`, `bezierCurveTo`,
+// `quadraticCurveTo`), a gradient or
 // pattern, a fill style that is not a colour, a global alpha other than 1, a shadow or a
 // filter, clearing pixels, and any other method the context does not know. A recording
 // context never throws, so code that draws other things (walls, nests, shots) can be
@@ -32,6 +37,13 @@ export type Shape =
       readonly kind: "poly";
       readonly colour: string;
       readonly points: readonly Point[];
+    }
+  | {
+      readonly kind: "circle";
+      readonly colour: string;
+      readonly x: number;
+      readonly y: number;
+      readonly r: number;
     };
 
 export interface Recording {
@@ -78,7 +90,8 @@ type SubPath =
       corners: Point[];
       rect: { x: number; y: number; w: number; h: number; r: number } | null;
     }
-  | { kind: "poly"; points: Point[]; curved: boolean; closed: boolean };
+  | { kind: "poly"; points: Point[]; curved: boolean; closed: boolean }
+  | { kind: "circle"; x: number; y: number; r: number };
 
 function multiply(m: Matrix, n: Matrix): Matrix {
   const [a, b, c, d, e, f] = m;
@@ -241,6 +254,10 @@ export function recordingContext(): Recording {
   };
 
   const record = (sub: SubPath, colour: string): void => {
+    if (sub.kind === "circle") {
+      shapes.push({ kind: "circle", colour, x: sub.x, y: sub.y, r: sub.r });
+      return;
+    }
     if (sub.kind === "rect") {
       if (sub.rect !== null) {
         shapes.push({ kind: "rect", colour, ...sub.rect });
@@ -400,21 +417,77 @@ export function recordingContext(): Recording {
       return { width: text.length * 8 };
     },
   };
-  for (const curve of [
-    "arc",
-    "arcTo",
-    "ellipse",
-    "bezierCurveTo",
-    "quadraticCurveTo",
-  ]) {
-    methods[curve] = () => {
-      const sub = current();
-      if (sub === undefined) {
-        path.push({ kind: "poly", points: [], curved: true, closed: false });
-      } else {
-        sub.curved = true;
-      }
-    };
+  const curved = (): void => {
+    const sub = current();
+    if (sub === undefined) {
+      path.push({ kind: "poly", points: [], curved: true, closed: false });
+    } else {
+      sub.curved = true;
+    }
+  };
+  // A full circle of radius `r` about (x, y), from the angle `start`, in its own sub-path or
+  // after a moveTo to its centre or its starting point; anything else is a curve.
+  const circle = (
+    x: number,
+    y: number,
+    r: number,
+    start: number,
+    end: number,
+  ): void => {
+    const [a, b, c, d] = style.matrix;
+    const similar = Math.abs(a - d) < TINY && Math.abs(b + c) < TINY;
+    const whole = Math.abs(end - start) >= 2 * Math.PI - TINY;
+    const sub = current();
+    const centre = apply(style.matrix, x, y);
+    const from = apply(
+      style.matrix,
+      x + r * Math.cos(start),
+      y + r * Math.sin(start),
+    );
+    const alone =
+      sub === undefined ||
+      (!sub.curved &&
+        sub.points.length === 1 &&
+        [centre, from].some(
+          (p) =>
+            Math.abs(p.x - sub.points[0].x) < TINY &&
+            Math.abs(p.y - sub.points[0].y) < TINY,
+        ));
+    if (!similar || !whole || !alone || r <= 0) {
+      curved();
+      return;
+    }
+    if (sub !== undefined) path.pop();
+    path.push({
+      kind: "circle",
+      x: centre.x,
+      y: centre.y,
+      r: r * Math.sqrt(Math.abs(a * d - b * c)),
+    });
+  };
+  methods.arc = (
+    x: number,
+    y: number,
+    r: number,
+    start: number,
+    end: number,
+  ) => {
+    circle(x, y, r, start, end);
+  };
+  methods.ellipse = (
+    x: number,
+    y: number,
+    rx: number,
+    ry: number,
+    _rotation: number,
+    start: number,
+    end: number,
+  ) => {
+    if (Math.abs(rx - ry) < TINY) circle(x, y, rx, start, end);
+    else curved();
+  };
+  for (const curve of ["arcTo", "bezierCurveTo", "quadraticCurveTo"]) {
+    methods[curve] = curved;
   }
   for (const other of [
     "stroke",
@@ -489,12 +562,34 @@ function samePolygon(a: readonly Point[], b: readonly Point[]): boolean {
   return false;
 }
 
-// Whether two shapes are the same: the same colour and, within CLOSE pixels, the same rounded
-// rectangle (position, size and radius), or the same polygon (the same corners in the same
-// order round it, from any corner, either way round). A rectangle with no rounding is the
-// polygon of its four corners.
+// A circle, or a rounded square whose radius is half its side, as a circle; else undefined.
+function asCircle(s: Shape): { x: number; y: number; r: number } | undefined {
+  if (s.kind === "circle") return s;
+  if (s.kind === "rect" && near(s.w, s.h) && near(s.r, s.w / 2) && s.r > 0) {
+    return { x: s.x + s.w / 2, y: s.y + s.h / 2, r: s.r };
+  }
+  return undefined;
+}
+
+// Whether two shapes are the same: the same colour and, within CLOSE pixels, the same circle
+// (centre and radius; a rounded square whose radius is half its side counts as a circle), the
+// same rounded rectangle (position, size and radius), or the same polygon (the same corners in
+// the same order round it, from any corner, either way round). A rectangle with no rounding is
+// the polygon of its four corners.
 export function sameShape(a: Shape, b: Shape): boolean {
   if (normalColour(a.colour) !== normalColour(b.colour)) return false;
+  const ca = asCircle(a);
+  const cb = asCircle(b);
+  if (ca !== undefined || cb !== undefined) {
+    return (
+      ca !== undefined &&
+      cb !== undefined &&
+      near(ca.x, cb.x) &&
+      near(ca.y, cb.y) &&
+      near(ca.r, cb.r)
+    );
+  }
+  if (a.kind === "circle" || b.kind === "circle") return false;
   const rounded = (s: Shape) => s.kind === "rect" && s.r !== 0;
   if (rounded(a) || rounded(b)) {
     return (
@@ -516,6 +611,9 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 
 // A shape as short text, for failure messages.
 export function describeShape(s: Shape): string {
+  if (s.kind === "circle") {
+    return `${s.colour} circle radius ${round(s.r)} at (${round(s.x)}, ${round(s.y)})`;
+  }
   if (s.kind === "rect") {
     return `${s.colour} rect ${round(s.w)}x${round(s.h)} at (${round(s.x)}, ${round(s.y)}) radius ${round(s.r)}`;
   }

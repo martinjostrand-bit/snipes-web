@@ -2112,7 +2112,9 @@ describe("2.2 Vermazer / 2.4 Ghosts: ghosts make a respawn spot unsafe; the resp
     expect(where(moved.vermazer)).toEqual(SPOT);
     const fired = step(dying(ghosts), hold({ fireX: 1 }));
     expect(fired.respawn).toBe(0);
-    expect(fired.shots).toEqual([
+    // Spec 3 (WP 21): only the shot's place and direction; the game state may also keep the
+    // view-only number of the shot in its game.
+    expect(fired.shots.map(({ x, y, dx, dy }) => ({ x, y, dx, dy }))).toEqual([
       shot({ x: SPOT.x + VERMAZER, y: SPOT.y + 1 }, RIGHT),
     ]);
   });

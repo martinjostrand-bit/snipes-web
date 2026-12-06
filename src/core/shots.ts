@@ -17,6 +17,9 @@ export interface Shot {
   readonly bounced?: boolean;
   /** Spec 2.5: the ticks since it appeared, which time its steps; 0 when not given. */
   readonly age?: number;
+  /** Spec 3: a Vermazer's shot's number among its shots fired in the game, from 1, for drawing
+   * it. The rules never read it. */
+  readonly number?: number;
 }
 
 export function shotBox(shot: Point): Box {
