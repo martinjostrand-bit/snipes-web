@@ -463,7 +463,12 @@ function bounds(shapes: readonly Shape[]): {
           { x: s.x, y: s.y },
           { x: s.x + s.w, y: s.y + s.h },
         ]
-      : s.points,
+      : s.kind === "circle"
+        ? [
+            { x: s.x - s.r, y: s.y - s.r },
+            { x: s.x + s.r, y: s.y + s.r },
+          ]
+        : s.points,
   );
   return {
     left: Math.min(...points.map((p) => p.x)),
