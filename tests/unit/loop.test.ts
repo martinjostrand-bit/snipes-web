@@ -17,12 +17,12 @@ import {
 
 const RIGHT: InputState = { ...NO_INPUT, moveX: 1 };
 
-// A new game with the player in the middle of a large open field, so that holding a direction
+// A new game with the Vermazer in the middle of a large open field, so that holding a direction
 // changes the state tick after tick and no wall or edge gets in the way.
 function inField(): GameState {
   const game = createGame(1);
   const maze = createGrid(301, 301, () => "open");
-  return { ...game, maze, player: { ...game.player, x: 150, y: 150 } };
+  return { ...game, maze, vermazer: { ...game.vermazer, x: 150, y: 150 } };
 }
 
 function steps(state: GameState, input: InputState, ticks: number): GameState {
@@ -91,8 +91,8 @@ describe("4.3 Game loop: fixed tick", () => {
     const state = inField();
     const result = advance(state, RIGHT, 0, 9.5 * TICK_MS);
     expect(result.state).toEqual(steps(state, RIGHT, 9));
-    expect(result.state.player.x).toBeGreaterThan(state.player.x);
-    expect(result.state.player.y).toBe(state.player.y);
+    expect(result.state.vermazer.x).toBeGreaterThan(state.vermazer.x);
+    expect(result.state.vermazer.y).toBe(state.vermazer.y);
   });
 
   it("does not change the state it is given", () => {

@@ -13,14 +13,14 @@ import {
 // - `state.gameOver` becomes true at the end of the 120th tick after the tick on which the
 //   lives went to 0, unless the level was cleared on or before that tick; never earlier, never
 //   with lives left, never together with `state.cleared` (the game won, 2.7).
-// - The level is marked cleared exactly when no hive and no snipe is left (ghosts come with
+// - The level is marked cleared exactly when no nest and no Mazerat is left (ghosts come with
 //   WP 15, so the games use letters without them, A to C), whatever is in flight and whether
-//   or not the player is in play.
+//   or not the Vermazer is in play.
 // - The score never goes down. No tick runs after the game is won or over: `step` returns the
 //   state unchanged, so the bonus is added at most once and nothing moves.
 // - The same seed and input log give the same end (6.2).
 //
-// Digit 9 gives 2 lives and the most snipes (2.6), so games end soon.
+// Digit 9 gives 2 lives and the most Mazerats (2.6), so games end soon.
 
 type Axis = InputState["moveX"];
 
@@ -94,10 +94,10 @@ function play(
     if (after.ticks !== before.ticks + 1) {
       report(`${at}: ticks went from ${before.ticks} to ${after.ticks}`);
     }
-    const empty = after.hives.length === 0 && after.snipes.length === 0;
+    const empty = after.nests.length === 0 && after.mazerats.length === 0;
     if (after.cleared !== empty) {
       report(
-        `${at}: cleared is ${after.cleared} with ${after.hives.length} hives and ${after.snipes.length} snipes`,
+        `${at}: cleared is ${after.cleared} with ${after.nests.length} nests and ${after.mazerats.length} Mazerats`,
       );
     }
     if (after.gameOver && after.cleared) report(`${at}: both won and over`);
@@ -165,10 +165,10 @@ describe("6.2 Invariants: no tick runs after the game is over (2.2, 2.7)", () =>
   );
 });
 
-describe("6.2 Invariants: a level is won exactly when no hive or snipe is left, then nothing runs (2.7)", () => {
-  // Partway through a game, every hive is taken away; the snipes left are taken away a few
+describe("6.2 Invariants: a level is won exactly when no nest or Mazerat is left, then nothing runs (2.7)", () => {
+  // Partway through a game, every nest is taken away; the Mazerats left are taken away a few
   // ticks later, with whatever is in flight left as it is. The level is then cleared at the
-  // end of that tick, whether the player is in play or not.
+  // end of that tick, whether the Vermazer is in play or not.
   it.each([
     [18, "A9", 600],
     [4, "B9", 1500],
@@ -176,19 +176,19 @@ describe("6.2 Invariants: a level is won exactly when no hive or snipe is left, 
     [19, "B5", 2000],
     [25, "A9", 500],
   ] as const)(
-    "seed %d at %s, hives taken away on tick %d",
+    "seed %d at %s, nests taken away on tick %d",
     (seed, skill, at) => {
       const end = play(
         createGame(seed, skill),
         inputLog(seed + 200, 8 * MINUTE),
         (s, tick) => {
-          if (tick === at) return { ...s, hives: [] };
-          if (tick === at + 30) return { ...s, snipes: [] };
+          if (tick === at) return { ...s, nests: [] };
+          if (tick === at + 30) return { ...s, mazerats: [] };
           return s;
         },
       );
       expect(end.problems).toEqual([]);
-      // It was won on the tick the snipes went, or earlier if shots killed them all first.
+      // It was won on the tick the Mazerats went, or earlier if shots killed them all first.
       expect(end.state.cleared).toBe(true);
       expect(end.state.gameOver).toBe(false);
       expect(end.tick).toBeGreaterThanOrEqual(at);
@@ -198,7 +198,7 @@ describe("6.2 Invariants: a level is won exactly when no hive or snipe is left, 
   );
 
   it(
-    "a game won while the player has no lives left, before it is over, stays won",
+    "a game won while the Vermazer has no lives left, before it is over, stays won",
     () => {
       // Find the tick on which the lives go to 0 standing still, then take every enemy away
       // 60 ticks later.
@@ -211,7 +211,7 @@ describe("6.2 Invariants: a level is won exactly when no hive or snipe is left, 
       }
       expect(last).toBeGreaterThan(0);
       const end = play(createGame(25, "A9"), log, (s, tick) =>
-        tick === last + 60 ? { ...s, hives: [], snipes: [] } : s,
+        tick === last + 60 ? { ...s, nests: [], mazerats: [] } : s,
       );
       expect(end.problems).toEqual([]);
       expect(end.tick).toBe(last + 60);

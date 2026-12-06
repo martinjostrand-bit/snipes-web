@@ -10,16 +10,16 @@ import {
 } from "../../src/core/state";
 
 // Spec 2.2, 2.4, 2.10, 4.3, 6.2, 9 (M3) and 9.1 WP 11: whole games run headless, in which
-// snipes kill the player. `state.lives` is the number of lives left; `state.respawn` is 0
-// while the player is in play and above 0 from the tick it dies until it comes back.
+// Mazerats kill the Vermazer. `state.lives` is the number of lives left; `state.respawn` is 0
+// while the Vermazer is in play and above 0 from the tick it dies until it comes back.
 //
-// - Standing still, the player eventually dies, and the death costs one life (M3, WP 11).
+// - Standing still, the Vermazer eventually dies, and the death costs one life (M3, WP 11).
 // - Every tick of a game: the lives are a whole number, never below 0, and go down by one
-//   exactly when the player dies; while the player is in play, no cell of its footprint is a
-//   wall, no snipe shares a cell with it (that would have killed it, 2.10), and no snipe's shot
+//   exactly when the Vermazer dies; while the Vermazer is in play, no cell of its footprint is a
+//   wall, no Mazerat shares a cell with it (that would have killed it, 2.10), and no Mazerat's shot
 //   that was already in flight is on it. Out of play it neither moves nor fires; after a short
 //   delay it comes back as soon as a block is safe, at the start position of a safe block: no
-//   hive cell in it and no snipe or snipe shot in it or the 8 blocks around it (2.2, v0.12).
+//   nest cell in it and no Mazerat or Mazerat shot in it or the 8 blocks around it (2.2, v0.12).
 // - The same seed and input log give the same game, deaths included (6.2).
 //
 // Ghosts come with WP 15, so the games use letters without ghosts (A to C). The seeds were
@@ -35,11 +35,11 @@ interface Box {
   readonly height: number;
 }
 
-const PLAYER = 4;
+const VERMAZER = 4;
 const SHOT = 2;
-const SNIPE_W = 4;
-const SNIPE_H = 2;
-const HIVE = 4;
+const MAZERAT_W = 4;
+const MAZERAT_H = 2;
+const NEST = 4;
 const BLOCK_W = 16; // the maze's blocks are BLOCK_W x BLOCK_H cells (2.10)
 const BLOCK_H = 12;
 const MINUTE = 60 * 60; // ticks in a minute at 60 ticks/s (4.3)
@@ -85,16 +85,16 @@ function spans(
   return offset < bLength || offset > size - aLength;
 }
 
-function playerBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: PLAYER, height: PLAYER };
+function vermazerBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: VERMAZER, height: VERMAZER };
 }
 
-function snipeBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: SNIPE_W, height: SNIPE_H };
+function mazeratBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: MAZERAT_W, height: MAZERAT_H };
 }
 
-function hiveBox(p: Point): Box {
-  return { x: p.x, y: p.y, width: HIVE, height: HIVE };
+function nestBox(p: Point): Box {
+  return { x: p.x, y: p.y, width: NEST, height: NEST };
 }
 
 function shotBox(p: Point): Box {
@@ -130,7 +130,7 @@ function inputLog(seed: number, ticks: number): InputState[] {
   return log;
 }
 
-// Shots of `after` (the player's or the snipes') that are not a shot of `before` moved on by
+// Shots of `after` (the Vermazer's or the Mazerats') that are not a shot of `before` moved on by
 // one cell or left where it was: the ones that appeared this tick. Spec 2.5 (v0.25, WP 16c): a
 // shot steps on ticks 1, 3, 5, 6, 8, 10, 11, ... after it appears, so not on every tick.
 function appeared<S extends Point & { dx: number; dy: number }>(
@@ -155,8 +155,8 @@ interface Watch {
 }
 
 // Spec 2.2 (v0.12) and 2.10: whether the block whose start position is `p` is safe in `state`:
-// no hive cell in the block (16 x 12 cells: its 15 x 11 open cells and the wall line on its
-// left and top), and no snipe or snipe shot in it or in the 8 blocks around it.
+// no nest cell in the block (16 x 12 cells: its 15 x 11 open cells and the wall line on its
+// left and top), and no Mazerat or Mazerat shot in it or in the 8 blocks around it.
 function safeBlock(state: GameState, p: Point): boolean {
   const { maze } = state;
   const block = { x: p.x - 6, y: p.y - 4, width: BLOCK_W, height: BLOCK_H };
@@ -167,9 +167,9 @@ function safeBlock(state: GameState, p: Point): boolean {
     height: 3 * BLOCK_H,
   };
   return (
-    !state.hives.some((h) => overlaps(maze, hiveBox(h), block)) &&
-    !state.snipes.some((s) => overlaps(maze, snipeBox(s), around)) &&
-    !state.snipeShots.some((s) => overlaps(maze, shotBox(s), around))
+    !state.nests.some((h) => overlaps(maze, nestBox(h), block)) &&
+    !state.mazerats.some((s) => overlaps(maze, mazeratBox(s), around)) &&
+    !state.mazeratShots.some((s) => overlaps(maze, shotBox(s), around))
   );
 }
 
@@ -187,7 +187,7 @@ function blockStarts(maze: Grid, start: Point): Point[] {
   return result;
 }
 
-// Checks every tick of a game against 2.2, 2.10 and 6.2. `start` is where the game's player
+// Checks every tick of a game against 2.2, 2.10 and 6.2. `start` is where the game's Vermazer
 // started: a block's start position.
 function watch(start: Point): Watch {
   let diedOn = -1;
@@ -216,7 +216,7 @@ function watch(start: Point): Watch {
           report(`died with ${before.lives} lives and has ${after.lives}`);
         }
       } else if (after.lives !== before.lives) {
-        // Out of play nothing hurts the player, and where it comes back is safe.
+        // Out of play nothing hurts the Vermazer, and where it comes back is safe.
         report(
           `lives ${before.lives} -> ${after.lives}, respawn ${before.respawn} -> ${after.respawn}`,
         );
@@ -240,11 +240,11 @@ function watch(start: Point): Watch {
           report(`out of play since tick ${diedOn}, with a safe block`);
         }
         if (
-          after.player.x !== before.player.x ||
-          after.player.y !== before.player.y
+          after.vermazer.x !== before.vermazer.x ||
+          after.vermazer.y !== before.vermazer.y
         ) {
           report(
-            `moved from ${before.player.x},${before.player.y} to ${after.player.x},${after.player.y} while out of play`,
+            `moved from ${before.vermazer.x},${before.vermazer.y} to ${after.vermazer.x},${after.vermazer.y} while out of play`,
           );
         }
         const fired = appeared(maze, before.shots, after.shots);
@@ -256,7 +256,7 @@ function watch(start: Point): Watch {
         w.returns++;
         safeSince = -1;
         // It comes back at a block's start position, in a safe block (2.2, 2.10).
-        const p = { x: after.player.x, y: after.player.y };
+        const p = { x: after.vermazer.x, y: after.vermazer.y };
         const at = `came back at ${p.x},${p.y}`;
         if (
           mod(p.x - start.x, BLOCK_W) !== 0 ||
@@ -269,23 +269,23 @@ function watch(start: Point): Watch {
       }
       if (after.respawn !== 0) return;
       // In play, or back in play this tick.
-      const p = playerBox(after.player);
-      const at = `player at ${after.player.x},${after.player.y}`;
+      const p = vermazerBox(after.vermazer);
+      const at = `Vermazer at ${after.vermazer.x},${after.vermazer.y}`;
       if (!clear(maze, p)) report(`${at} on a wall`);
-      for (const s of after.snipes) {
-        if (overlaps(maze, snipeBox(s), p)) {
-          report(`${at} touched by the snipe at ${s.x},${s.y} and in play`);
+      for (const s of after.mazerats) {
+        if (overlaps(maze, mazeratBox(s), p)) {
+          report(`${at} touched by the Mazerat at ${s.x},${s.y} and in play`);
         }
       }
-      // Shots move and hit before the player moves (4.3). A shot in flight that moved onto
-      // the place where the player stood would have hit it; on the tick it comes back, none
-      // that was in flight is on it. A shot fired onto the player this tick, or one it moved
+      // Shots move and hit before the Vermazer moves (4.3). A shot in flight that moved onto
+      // the place where the Vermazer stood would have hit it; on the tick it comes back, none
+      // that was in flight is on it. A shot fired onto the Vermazer this tick, or one it moved
       // onto, hits it on the next tick.
       const fresh = new Set(
-        appeared(maze, before.snipeShots, after.snipeShots),
+        appeared(maze, before.mazeratShots, after.mazeratShots),
       );
-      const struck = back ? p : playerBox(before.player);
-      for (const s of after.snipeShots) {
+      const struck = back ? p : vermazerBox(before.vermazer);
+      for (const s of after.mazeratShots) {
         if (!fresh.has(s) && overlaps(maze, shotBox(s), struck)) {
           report(`${at} hit by the shot at ${s.x},${s.y} and in play`);
         }
@@ -297,8 +297,8 @@ function watch(start: Point): Watch {
 
 // ===========================================================================================
 
-describe("2.2 Player / 9 M3: standing still, the player eventually dies", () => {
-  // Some die from a snipe's shot and some from a snipe touching them (2.2, 2.4).
+describe("2.2 Vermazer / 9 M3: standing still, the Vermazer eventually dies", () => {
+  // Some die from a Mazerat's shot and some from a Mazerat touching them (2.2, 2.4).
   it.each([
     [25, "A9"],
     [22, "A9"],
@@ -309,9 +309,9 @@ describe("2.2 Player / 9 M3: standing still, the player eventually dies", () => 
     "seed %d at %s: it dies, and the death costs one life",
     (seed, skill) => {
       let state = createGame(seed, skill);
-      const start = { x: state.player.x, y: state.player.y };
+      const start = { x: state.vermazer.x, y: state.vermazer.y };
       const lives = state.lives;
-      const checks = watch(state.player);
+      const checks = watch(state.vermazer);
       let died = -1;
       for (let tick = 1; tick <= 15 * MINUTE && died < 0; tick++) {
         const before = state;
@@ -321,10 +321,10 @@ describe("2.2 Player / 9 M3: standing still, the player eventually dies", () => 
           died = tick;
         } else {
           expect(state.respawn, `tick ${tick}`).toBe(0);
-          expect({ x: state.player.x, y: state.player.y }).toEqual(start);
+          expect({ x: state.vermazer.x, y: state.vermazer.y }).toEqual(start);
         }
       }
-      expect(died, "the player never died").toBeGreaterThan(0);
+      expect(died, "the Vermazer never died").toBeGreaterThan(0);
       expect(state.lives).toBe(lives - 1);
       expect(state.respawn).toBeGreaterThan(0);
       expect(checks.problems).toEqual([]);
@@ -346,14 +346,14 @@ describe("6.2 Invariants: lives, deaths and coming back, every tick of a whole g
     (seed, skill) => {
       // Lives are topped up, so that the game goes on after the last one (WP 13).
       let state: GameState = { ...createGame(seed, skill), lives: 1000 };
-      const checks = watch(state.player);
+      const checks = watch(state.vermazer);
       for (const [tick, keys] of inputLog(seed + 100, 2 * MINUTE).entries()) {
         const before = state;
         state = step(state, keys);
         checks.tick(before, state, tick + 1);
       }
       expect(checks.problems).toEqual([]);
-      // Guards: the player died, and each death cost one life.
+      // Guards: the Vermazer died, and each death cost one life.
       expect(checks.deaths).toBeGreaterThan(0);
       expect(state.lives).toBe(1000 - checks.deaths);
     },
@@ -361,12 +361,12 @@ describe("6.2 Invariants: lives, deaths and coming back, every tick of a whole g
   );
 
   it(
-    "standing still among many snipes, it keeps coming back where nothing touches it",
+    "standing still among many Mazerats, it keeps coming back where nothing touches it",
     () => {
-      // Digit 9 fills the map with snipes. Lives are topped up, so that the game goes on after
+      // Digit 9 fills the map with Mazerats. Lives are topped up, so that the game goes on after
       // the last one (WP 13).
       let state: GameState = { ...createGame(25, "A9"), lives: 1000 };
-      const checks = watch(state.player);
+      const checks = watch(state.vermazer);
       for (let tick = 1; tick <= 4 * MINUTE; tick++) {
         const before = state;
         state = step(state, NO_INPUT);
@@ -393,10 +393,10 @@ describe("6.2 Determinism with deaths", () => {
         b = step(b, keys);
         expect(a.lives).toBe(b.lives);
         expect(a.respawn).toBe(b.respawn);
-        expect(a.player).toEqual(b.player);
+        expect(a.vermazer).toEqual(b.vermazer);
       }
       expect(a).toEqual(b);
-      // Guard: the player died in this game.
+      // Guard: the Vermazer died in this game.
       expect(a.lives).toBeLessThan(createGame(seed, "B9").lives);
     },
     SLOW,

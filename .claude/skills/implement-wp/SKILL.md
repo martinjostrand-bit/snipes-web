@@ -1,6 +1,6 @@
 ---
 name: implement-wp
-description: Implement one Snipes Web work package with the tests → implement → verify → fix loop (spec 9.2), then commit, push and open a PR.
+description: Implement one Vermaze 82 work package with the tests → implement → verify → fix loop (spec 9.2), then commit, push and open a PR.
 argument-hint: <WP>
 arguments: [wp]
 disable-model-invocation: true

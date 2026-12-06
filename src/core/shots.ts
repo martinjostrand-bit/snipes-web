@@ -13,7 +13,7 @@ export interface Shot {
   readonly dy: -1 | 0 | 1;
   /** Spec 2.5: the bounces it has left; none when not given. */
   readonly bounces?: number;
-  /** Spec 2.5: it has bounced, so it can hit the player. */
+  /** Spec 2.5: it has bounced, so it can hit the Vermazer. */
   readonly bounced?: boolean;
   /** Spec 2.5: the ticks since it appeared, which time its steps; 0 when not given. */
   readonly age?: number;
@@ -24,7 +24,7 @@ export function shotBox(shot: Point): Box {
 }
 
 // Spec 2.4 and 2.10: a shot appears just outside the footprint of whoever fires it (the
-// player or a snipe), in the firing direction: over the footprint's middle two columns or
+// Vermazer or a Mazerat), in the firing direction: over the footprint's middle two columns or
 // rows when fired straight, touching the matching corner when fired diagonally. Undefined
 // when no direction is given or a cell there is a wall.
 export function fireShot(

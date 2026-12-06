@@ -1,6 +1,6 @@
 ---
 name: ci-status
-description: Report the result of the latest CI and CodeQL runs for the current Snipes Web commit or pull request.
+description: Report the result of the latest CI and CodeQL runs for the current Vermaze 82 commit or pull request.
 effort: low
 allowed-tools: Bash(git rev-parse*), Bash(git branch --show-current), Bash(gh run list*), Bash(gh run view*), Bash(gh pr checks*), Bash(gh pr view*)
 ---

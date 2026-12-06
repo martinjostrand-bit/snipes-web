@@ -20,7 +20,7 @@ import {
 } from "./sound";
 
 // Spec 2.8, 3 (Sound, Keys) and 9.1 WP 14 (v0.18): short beeps made with the Web Audio API
-// for a shot, a hit, a hive destroyed and a death, with no audio files. M toggles mute while
+// for a shot, a hit, a nest destroyed and a death, with no audio files. M toggles mute while
 // playing, paused, and on the won and game-over screens, without changing the screen: it
 // neither pauses nor resumes the game. On the title screen every letter key, M included, only
 // sets the skill letter (3). Letter keys work in either case (2.8): "m", "M" with Shift, and
@@ -50,8 +50,8 @@ import {
 // is on at first.
 //
 // The quiet seeds (game.ts) are games at A1 in which, with no key held, nothing comes near
-// the start view for a minute; there, for at least the first minute, no snipe fires, nothing
-// is hit and the player does not die, so the only sounds are those of the player's own
+// the start view for a minute; there, for at least the first minute, no Mazerat fires, nothing
+// is hit and the Vermazer does not die, so the only sounds are those of the Vermazer's own
 // shots, which stop at the corridor's wall (2.5). D fires to the right.
 //
 // A test that expects silence first hears the page play in the same way, so that a page that
@@ -82,7 +82,7 @@ async function reopen(page: Page, path?: string): Promise<void> {
   if (path === undefined) await page.reload();
   else await page.goto(path);
   await page.clock.runFor(TITLE_MS);
-  expect(await canvasLabel(page)).toContain("Snipes Web");
+  expect(await canvasLabel(page)).toContain("Vermaze 82");
 }
 
 // On the title screen of a page on the fake clock: types the skill level `skill`.
@@ -214,7 +214,7 @@ const AUDIO_FILE =
   /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|mid|midi)(\?|#|$)/i;
 
 test.describe("3 Presentation: sound", () => {
-  test("a shot the player fires is heard, made with the Web Audio API and no audio file", async ({
+  test("a shot the Vermazer fires is heard, made with the Web Audio API and no audio file", async ({
     page,
   }) => {
     test.skip(!(await audioRenders(page)), NO_AUDIO);
@@ -237,7 +237,7 @@ test.describe("3 Presentation: sound", () => {
     const before = await quiet(page);
 
     await fireFor(page, 1000);
-    await expectHeardMore(page, before, "the player's shots were not heard");
+    await expectHeardMore(page, before, "the Vermazer's shots were not heard");
     expect((await shown(page)).screen).toBe("playing");
     expect(files, "the page loaded audio files").toEqual([]);
     expect(errors).toEqual([]);
@@ -281,7 +281,7 @@ test.describe("2.8 Controls / 3 Presentation: M on the title only sets the lette
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
     // Sound is on at first; M mutes it, and the mute is stored.
     await fireFor(page, 1000);
-    await expectHeardMore(page, 0, "the player's shots were not heard");
+    await expectHeardMore(page, 0, "the Vermazer's shots were not heard");
     expect((await pressOnClock(page, "m")).screen).toBe("playing");
 
     // After a reload, M typed on the title only sets the letter.
@@ -351,7 +351,7 @@ test.describe("2.8 Controls / 3 Presentation: M mutes and unmutes while playing"
     test.setTimeout(180_000);
     test.skip(!(await audioRenders(page)), NO_AUDIO);
     // A game at A9 (2 lives) that is soon over, with a fire key held from its first tick
-    // (screens.ts), worked out in Node: the ticks on which the player fires, and on which it
+    // (screens.ts), worked out in Node: the ticks on which the Vermazer fires, and on which it
     // dies. It is muted after its fourth shot and unmuted 6 ticks before its sixth last shot;
     // a death falls between.
     const run = gameOverRun("A9");
@@ -416,7 +416,7 @@ test.describe("2.8 Controls / 3 Presentation: M while paused", () => {
     await listen(page);
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
     await fireFor(page, 1000);
-    await expectHeardMore(page, 0, "the player's shots were not heard");
+    await expectHeardMore(page, 0, "the Vermazer's shots were not heard");
     const before = await quiet(page);
 
     // Paused, M mutes: the game stays paused and does not move, with an arrow key held.
@@ -600,7 +600,7 @@ test.describe("3 Presentation: mute is stored locally", () => {
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
     // Sound is on at first.
     await fireFor(page, 1000);
-    await expectHeardMore(page, 0, "the player's shots were not heard");
+    await expectHeardMore(page, 0, "the Vermazer's shots were not heard");
     expect((await pressOnClock(page, "m")).screen).toBe("playing");
 
     // After a reload the game is muted.
@@ -635,7 +635,7 @@ test.describe("3 Presentation: mute is stored locally", () => {
     await listen(page);
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
     await fireFor(page, 1000);
-    await expectHeardMore(page, 0, "the player's shots were not heard");
+    await expectHeardMore(page, 0, "the Vermazer's shots were not heard");
     // M mutes, and stores the game's own muted value.
     const muted = await muteStored(page);
     const values = new Set(Object.values(muted));
@@ -688,7 +688,7 @@ test.describe("3 Presentation: mute is stored locally", () => {
     await listen(page);
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
     await fireFor(page, 1000);
-    await expectHeardMore(page, 0, "the player's shots were not heard");
+    await expectHeardMore(page, 0, "the Vermazer's shots were not heard");
     // Muted with working storage: the muted value is stored.
     await muteStored(page);
 
@@ -732,7 +732,7 @@ test.describe("3 Presentation: mute is stored locally", () => {
     await listen(page);
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
     await fireFor(page, 1000);
-    await expectHeardMore(page, 0, "the player's shots were not heard");
+    await expectHeardMore(page, 0, "the Vermazer's shots were not heard");
     const before = await quiet(page);
     expect((await pressOnClock(page, "m")).screen).toBe("playing");
     await fireFor(page, 1500);
@@ -756,7 +756,7 @@ test.describe("3 Presentation: mute is stored locally", () => {
     await listen(page);
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
     await fireFor(page, 1000);
-    await expectHeardMore(page, 0, "the player's shots were not heard");
+    await expectHeardMore(page, 0, "the Vermazer's shots were not heard");
     // Muted with working storage: the muted value is stored.
     await muteStored(page);
 
@@ -791,7 +791,7 @@ test.describe("2.8 Controls: M works in either case", () => {
     await listen(page);
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
     await fireFor(page, 1000);
-    await expectHeardMore(page, 0, "the player's shots were not heard");
+    await expectHeardMore(page, 0, "the Vermazer's shots were not heard");
     const before = await quiet(page);
 
     // Playwright's "M" sends the key "M" without Shift held, as with Caps Lock on.
@@ -820,7 +820,7 @@ test.describe("3 Presentation (Keys): a key acts on its press, not on its auto-r
     await listen(page);
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
     await fireFor(page, 1000);
-    await expectHeardMore(page, 0, "the player's shots were not heard");
+    await expectHeardMore(page, 0, "the Vermazer's shots were not heard");
     const before = await quiet(page);
 
     // Held while playing, with three auto-repeats: muted once. Had each repeat toggled, the

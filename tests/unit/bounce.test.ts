@@ -12,9 +12,9 @@ import { playOn as step } from "../play-on";
 
 // Spec 2.2, 2.4, 2.5, 2.6, 2.10, 4.3 and 9.1 WP 16: bouncing diagonal shots.
 //
-// - At the letters with bouncing shots (G to L and Q to Z, 2.6) a diagonal shot the player
+// - At the letters with bouncing shots (G to L and Q to Z, 2.6) a diagonal shot the Vermazer
 //   fires draws N, from 1 to 8, with one `nextFloat` from `state.rng` on the tick it is fired.
-//   Nothing is drawn for a straight shot, for a snipe's shot, at the other letters, or when no
+//   Nothing is drawn for a straight shot, for a Mazerat's shot, at the other letters, or when no
 //   shot is fired. The tests do not assume which value gives which N: they find out, per
 //   eighth of the PRNG's range, how often the shot bounces, and check that the eight
 //   eighths give each N from 1 to 8 once.
@@ -29,24 +29,24 @@ import { playOn as step } from "../play-on";
 //   ticks in a row. With no bounces left it stops at the first blocked step, like any shot:
 //   it disappears on the tick it would step there. (WP 16b replaced the WP 16 rule that a
 //   bounce stays put and reverses both directions at a corner, a corner gap or a wall end.)
-// - A shot that has bounced hits the player in play, who comes last in the order of 2.5, and
+// - A shot that has bounced hits the Vermazer in play, who comes last in the order of 2.5, and
 //   kills it (2.2): `state.lives` drops by one and `state.respawn` is above 0.
 // - Spec 2.5 (v0.25, WP 16c): a shot steps on ticks 1, 3, 5, 6, 8, 10, 11, ... after the tick
 //   it appears (3 steps every 5 ticks) and does not move between; a bounce is one of its steps
 //   and does not change the cycle. The test's model gives a flight step by step; `watch` checks
 //   that the shot does not move or turn between steps and gives its steps too.
 //
-// The games have no hives, snipes or ghosts unless a test says so, so nothing else draws from
+// The games have no nests, Mazerats or ghosts unless a test says so, so nothing else draws from
 // the PRNG.
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
-type Snipe = GameState["snipes"][number];
+type Mazerat = GameState["mazerats"][number];
 type Shot = GameState["shots"][number];
 
-const PLAYER = 4; // the player's footprint is PLAYER x PLAYER cells (2.10)
+const VERMAZER = 4; // the Vermazer's footprint is VERMAZER x VERMAZER cells (2.10)
 const SHOT = 2; // a shot's footprint is SHOT x SHOT cells (2.10)
-const KEEP = 3 / 4; // a snipe's keep chance (2.4)
+const KEEP = 3 / 4; // a Mazerat's keep chance (2.4)
 const MOST = 8; // 2.5: N is at most 8
 const PATIENCE = 10 * 60 * 60; // ten minutes of ticks, the longest a test waits for a spawn
 
@@ -134,11 +134,11 @@ function fits(maze: Grid, p: Point): boolean {
   return true;
 }
 
-// Spec 2.10: where a player's shot fired d appears, next to the player at p.
+// Spec 2.10: where a Vermazer's shot fired d appears, next to the Vermazer at p.
 function spawnFor(p: Point, [dx, dy]: Dir): Point {
   return {
-    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + PLAYER : p.x + 1,
-    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + PLAYER : p.y + 1,
+    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + VERMAZER : p.x + 1,
+    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + VERMAZER : p.y + 1,
   };
 }
 
@@ -289,7 +289,7 @@ function high(b: number): readonly [number, number] {
   return [(b + 1) / 8 - 1 / 64, (b + 1) / 8];
 }
 
-const KEEPS = [0, KEEP] as const; // a snipe's keep chance succeeds (2.4)
+const KEEPS = [0, KEEP] as const; // a Mazerat's keep chance succeeds (2.4)
 const SURE = [0, 1 / 4096] as const; // below every fire chance 2.4 can give
 
 // --- Games ---------------------------------------------------------------------------------
@@ -307,26 +307,26 @@ function game(skill: string): GameState {
 
 interface Setup {
   readonly maze: Grid;
-  readonly player: Point;
+  readonly vermazer: Point;
   readonly skill?: string;
   readonly rng?: Rng;
-  readonly snipes?: readonly Snipe[];
+  readonly mazerats?: readonly Mazerat[];
   readonly respawn?: number;
 }
 
 // A game at `skill` (G1, bouncing and no other feature, if not given) in `maze` with the
-// player at `player`, in play, and nothing else.
+// Vermazer at `vermazer`, in play, and nothing else.
 function arena(setup: Setup): GameState {
   const g = game(setup.skill ?? "G1");
   return {
     ...g,
     maze: setup.maze,
-    player: { ...g.player, x: setup.player.x, y: setup.player.y },
-    hives: [],
-    snipes: setup.snipes ?? [],
+    vermazer: { ...g.vermazer, x: setup.vermazer.x, y: setup.vermazer.y },
+    nests: [],
+    mazerats: setup.mazerats ?? [],
     ghosts: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
     rng: setup.rng ?? g.rng,
     respawn: setup.respawn ?? 0,
   };
@@ -385,7 +385,7 @@ function stepsOf(path: readonly Flying[]): Flying[] {
 }
 
 // A corridor 200 cells long, open from row 1 to row 8, with walls on rows 0 and 9: a shot
-// fired diagonally along it bounces off its two walls, away from the player at its left end.
+// fired diagonally along it bounces off its two walls, away from the Vermazer at its left end.
 const corridor = createGrid(200, 10, ({ y }) =>
   y === 0 || y === 9 ? "wall" : "open",
 );
@@ -399,7 +399,7 @@ function bounceTable(): number[] {
   if (table !== undefined) return table;
   table = range(0, 7).map((b) => {
     const seen = watch(
-      arena({ maze: corridor, player: IN_CORRIDOR, rng: rngIn(low(b)) }),
+      arena({ maze: corridor, vermazer: IN_CORRIDOR, rng: rngIn(low(b)) }),
       DOWN_RIGHT,
     );
     return seen.ended ? bounces(seen.path) : -1;
@@ -501,7 +501,7 @@ const WALL_END: Kind = {
 const KINDS = [ROW, COLUMN, CORNER, GAP, WALL_END];
 const BACK_KINDS = [CORNER, GAP];
 
-// The player in an open field; a shot it fires d reaches Q after K moves, and meets the walls
+// The Vermazer in an open field; a shot it fires d reaches Q after K moves, and meets the walls
 // of a kind on its next step.
 const P = { x: 100, y: 100 };
 const K = 8;
@@ -543,16 +543,16 @@ describe("2.10 Sizes: the places the bounce tests use", () => {
       if (kind === WALL_END) {
         expect([across, down, diagonal], name).toEqual([false, false, true]);
       }
-      // The player's footprint is open and away from every wall.
-      for (let y = P.y - 1; y <= P.y + PLAYER; y++) {
-        for (let x = P.x - 1; x <= P.x + PLAYER; x++) {
+      // The Vermazer's footprint is open and away from every wall.
+      for (let y = P.y - 1; y <= P.y + VERMAZER; y++) {
+        for (let x = P.x - 1; x <= P.x + VERMAZER; x++) {
           expect(cellAt(maze, { x, y }), name).toBe("open");
         }
       }
     }
   });
 
-  it("the corridor's flights end, away from the player", () => {
+  it("the corridor's flights end, away from the Vermazer", () => {
     for (let n = 0; n <= MOST; n++) {
       const path = model(corridor, CORRIDOR_SHOT, DOWN_RIGHT, n);
       expect(bounces(path)).toBe(n);
@@ -568,7 +568,7 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
     for (let b = 0; b < 8; b++) {
       const seen = [low(b), high(b)].map((r) => {
         const watched = watch(
-          arena({ maze: corridor, player: IN_CORRIDOR, rng: rngIn(r) }),
+          arena({ maze: corridor, vermazer: IN_CORRIDOR, rng: rngIn(r) }),
           DOWN_RIGHT,
         );
         expect(watched.ended, `eighth ${b}: the shot never stopped`).toBe(true);
@@ -587,7 +587,7 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
     for (let b = 0; b < 8; b++) {
       for (const r of [low(b), high(b)]) {
         const watched = watch(
-          arena({ maze: corridor, player: IN_CORRIDOR, rng: rngIn(r) }),
+          arena({ maze: corridor, vermazer: IN_CORRIDOR, rng: rngIn(r) }),
           DOWN_RIGHT,
         );
         const n = bounces(watched.path);
@@ -607,7 +607,7 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
     for (let b = 0; b < 8; b++) {
       const start = arena({
         maze: corridor,
-        player: IN_CORRIDOR,
+        vermazer: IN_CORRIDOR,
         rng: rngIn(low(b)),
       });
       const { states } = watch(start, DOWN_RIGHT);
@@ -641,7 +641,7 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
 
     for (const [i, expected] of paths.entries()) {
       const n = i + 1;
-      const watched = watch(arena({ maze, player: P, rng: rngFor(n) }), d);
+      const watched = watch(arena({ maze, vermazer: P, rng: rngFor(n) }), d);
       expect(watched.ended, `N = ${n}`).toBe(true);
       expect(watched.steps, `N = ${n}`).toEqual(expected);
       expect(watched.path, `N = ${n}`).toEqual(perTick(expected));
@@ -650,7 +650,7 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
 
   it("can bounce 8 times, the most", () => {
     const watched = watch(
-      arena({ maze: corridor, player: IN_CORRIDOR, rng: rngFor(MOST) }),
+      arena({ maze: corridor, vermazer: IN_CORRIDOR, rng: rngFor(MOST) }),
       DOWN_RIGHT,
     );
     expect(watched.ended).toBe(true);
@@ -661,7 +661,7 @@ describe("2.5 Bullets: a bouncing shot bounces exactly its drawn N times, then s
     for (const n of [1, 5, MOST]) {
       const start = arena({
         maze: corridor,
-        player: IN_CORRIDOR,
+        vermazer: IN_CORRIDOR,
         rng: rngFor(n),
       });
       const fired = step(start, fire(DOWN_RIGHT));
@@ -691,7 +691,7 @@ describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
     (_, kind) => {
       for (const [name, d] of DIAGONALS) {
         const { start, q, maze } = layout(kind, d);
-        const begin = arena({ maze, player: P, rng: rngFor(MOST) });
+        const begin = arena({ maze, vermazer: P, rng: rngFor(MOST) });
         const { states, steps } = watch(begin, d, { limit: ticksFor(K + 2) });
         for (let t = 0; t <= K; t++) {
           expect(steps[t], `${name}, step ${t}`).toEqual({
@@ -714,7 +714,7 @@ describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
       for (const kind of [ROW, CORNER]) {
         for (const [name, d] of DIAGONALS) {
           const { q, maze } = layout(kind, d);
-          const { steps } = watch(arena({ maze, player: P, skill }), d, {
+          const { steps } = watch(arena({ maze, vermazer: P, skill }), d, {
             limit: ticksFor(K + 2),
           });
           expect(steps[K], `${kind.name}, ${name}`).toEqual({ ...q, dir: d });
@@ -732,7 +732,7 @@ describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
       for (const [name, d] of DIAGONALS) {
         const { start, q, maze } = layout(kind, d);
         const { steps: path } = watch(
-          arena({ maze, player: P, rng: rngFor(MOST) }),
+          arena({ maze, vermazer: P, rng: rngFor(MOST) }),
           d,
           {
             limit: ticksFor(2 * K + 3),
@@ -759,15 +759,15 @@ describe("2.5 Bullets / 2.10 Sizes: how a diagonal shot bounces", () => {
   );
 });
 
-describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
+describe("2.2 Vermazer / 2.5 Bullets: a bounced shot kills the Vermazer", () => {
   it.each(BACK_KINDS.map((k) => [k.name, k] as const))(
     "its own shot, back from %s, kills it",
     (_, kind) => {
       for (const [name, d] of DIAGONALS) {
         const { maze } = layout(kind, d);
-        const begin = arena({ maze, player: P, rng: rngFor(MOST) });
-        // The shot bounces on two steps and is back next to the player after 2K + 2 steps, and
-        // enters its footprint on the next. On the tick of that step (2.5, v0.25) the player
+        const begin = arena({ maze, vermazer: P, rng: rngFor(MOST) });
+        // The shot bounces on two steps and is back next to the Vermazer after 2K + 2 steps, and
+        // enters its footprint on the next. On the tick of that step (2.5, v0.25) the Vermazer
         // holds a movement key and a fire key.
         const hit = ticksFor(2 * K + 3);
         const { states } = watch(begin, d, {
@@ -786,7 +786,7 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
         expect(after.lives, name).toBe(begin.lives - 1);
         expect(after.respawn, name).toBeGreaterThan(0);
         // Out of play at once: it neither moves nor fires on that tick (2.4).
-        expect(where(after.player), name).toEqual(P);
+        expect(where(after.vermazer), name).toEqual(P);
         expect(after.shots, name).toEqual([]);
       }
     },
@@ -795,7 +795,7 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
   it.each(BOUNCING.map((l) => `${l}1`))("at %s", (skill) => {
     const d = DOWN_LEFT;
     const { maze } = layout(CORNER, d);
-    const begin = arena({ maze, player: P, skill, rng: rngFor(MOST) });
+    const begin = arena({ maze, vermazer: P, skill, rng: rngFor(MOST) });
     const hit = ticksFor(2 * K + 3);
     const { states } = watch(begin, d, { limit: hit + 1 });
     expect(states.length, "the shot stopped too early").toBe(hit);
@@ -804,10 +804,10 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
     expect(states[hit - 1].respawn).toBeGreaterThan(0);
   });
 
-  it("does not hit a player out of play, and flies on through where it is", () => {
+  it("does not hit a Vermazer out of play, and flies on through where it is", () => {
     // A room whose walls are its top row and left column. The shot goes down-right into the
-    // corner, bounces there on two steps, comes back up-left through the player's place and,
-    // with N = 2, stops at the opposite corner. The player is out of play from the tick after
+    // corner, bounces there on two steps, comes back up-left through the Vermazer's place and,
+    // with N = 2, stops at the opposite corner. The Vermazer is out of play from the tick after
     // it fired.
     const room = createGrid(40, 40, ({ x, y }) =>
       x === 0 || y === 0 ? "wall" : "open",
@@ -816,7 +816,7 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
     const start = spawnFor(at, DOWN_RIGHT);
     const expected = model(room, start, DOWN_RIGHT, 2);
     expect(expected[expected.length - 1]).toEqual({ x: 1, y: 1, dir: UP_LEFT });
-    const begin = arena({ maze: room, player: at, rng: rngFor(2) });
+    const begin = arena({ maze: room, vermazer: at, rng: rngFor(2) });
     const watched = watch(begin, DOWN_RIGHT, {
       change: (s, tick) => (tick === 1 ? { ...s, respawn: 200 } : s),
     });
@@ -826,7 +826,7 @@ describe("2.2 Player / 2.5 Bullets: a bounced shot kills the player", () => {
   });
 });
 
-describe("2.5 Bullets: only the player's diagonal shots bounce", () => {
+describe("2.5 Bullets: only the Vermazer's diagonal shots bounce", () => {
   // A room whose walls are its top row and left column; the grid wraps, so they are also its
   // bottom and right walls.
   const room = createGrid(40, 40, ({ x, y }) =>
@@ -838,7 +838,7 @@ describe("2.5 Bullets: only the player's diagonal shots bounce", () => {
     "a straight shot stops at the first wall at %s, and draws nothing",
     (skill) => {
       for (const [name, d] of STRAIGHTS) {
-        const begin = arena({ maze: room, player: at, skill });
+        const begin = arena({ maze: room, vermazer: at, skill });
         const watched = watch(begin, d);
         expect(watched.ended, name).toBe(true);
         expect(watched.steps, name).toEqual(
@@ -856,7 +856,7 @@ describe("2.5 Bullets: only the player's diagonal shots bounce", () => {
       for (const kind of KINDS) {
         for (const [name, d] of DIAGONALS) {
           const { start, q, maze } = layout(kind, d);
-          const begin = arena({ maze, player: P, skill });
+          const begin = arena({ maze, vermazer: P, skill });
           const watched = watch(begin, d, { limit: ticksFor(K + 2) });
           expect(watched.ended, `${kind.name}, ${name}`).toBe(true);
           expect(watched.steps, `${kind.name}, ${name}`).toEqual(
@@ -873,37 +873,37 @@ describe("2.5 Bullets: only the player's diagonal shots bounce", () => {
   );
 
   it.each(BOUNCING.map((l) => `${l}1`))(
-    "a snipe's diagonal shot stops at the first wall at %s, and draws nothing",
+    "a Mazerat's diagonal shot stops at the first wall at %s, and draws nothing",
     (skill) => {
-      // A horizontal wall on row 112 between a snipe going down-right and the player below
-      // it. The snipe keeps on to (101, 101), fires down-right at the player and is then
-      // taken away. Its shot meets the wall as the player's shot in the ROW layout does.
+      // A horizontal wall on row 112 between a Mazerat going down-right and the Vermazer below
+      // it. The Mazerat keeps on to (101, 101), fires down-right at the Vermazer and is then
+      // taken away. Its shot meets the wall as the Vermazer's shot in the ROW layout does.
       const maze = createGrid(320, 320, ({ y }) =>
         y === 112 ? "wall" : "open",
       );
       const rng = rngIn(KEEPS, SURE);
       const begin = arena({
         maze,
-        player: { x: 121, y: 121 },
+        vermazer: { x: 121, y: 121 },
         skill,
-        snipes: [snipe({ x: 100, y: 100 }, DOWN_RIGHT)],
+        mazerats: [mazerat({ x: 100, y: 100 }, DOWN_RIGHT)],
         rng,
       });
       let state = step(begin, NO_INPUT);
-      expect(state.snipeShots.map(look)).toEqual([
+      expect(state.mazeratShots.map(look)).toEqual([
         { x: 105, y: 103, dir: DOWN_RIGHT },
       ]);
       // The keep chance and the fire chance, and no draw for the shot.
       expect(drawsUsed(rng, state.rng)).toBe(2);
       const drawn = state.rng;
-      state = { ...state, snipes: [] };
-      const path: Flying[] = [look(state.snipeShots[0])];
-      for (let tick = 0; tick < 60 && state.snipeShots.length > 0; tick++) {
+      state = { ...state, mazerats: [] };
+      const path: Flying[] = [look(state.mazeratShots[0])];
+      for (let tick = 0; tick < 60 && state.mazeratShots.length > 0; tick++) {
         state = step(state, NO_INPUT);
-        path.push(...state.snipeShots.map(look));
+        path.push(...state.mazeratShots.map(look));
         expect(state.rng).toEqual(drawn);
       }
-      expect(state.snipeShots).toEqual([]);
+      expect(state.mazeratShots).toEqual([]);
       // Tick by tick, on the 2.5 cycle (v0.25).
       expect(path).toEqual(
         perTick(model(maze, { x: 105, y: 103 }, DOWN_RIGHT, 0)),
@@ -926,7 +926,7 @@ describe("2.5 Bullets / 4.3: the bounce draw", () => {
     (skill) => {
       const bouncing = BOUNCING.includes(skill[0]);
       for (const [name, d] of EIGHT) {
-        const begin = arena({ maze: field, player: P, skill });
+        const begin = arena({ maze: field, vermazer: P, skill });
         const after = step(begin, fire(d));
         expect(after.shots.map(look), name).toEqual([
           { ...spawnFor(P, d), dir: d },
@@ -941,7 +941,7 @@ describe("2.5 Bullets / 4.3: the bounce draw", () => {
 
   it("draws nothing when no shot is fired: Space held, reloading, or the start on a wall", () => {
     for (const [name, d] of DIAGONALS) {
-      const begin = arena({ maze: field, player: P });
+      const begin = arena({ maze: field, vermazer: P });
       // Space held.
       const fast = step(begin, fire(d, { fast: true }));
       expect(fast.shots, name).toEqual([]);
@@ -956,7 +956,7 @@ describe("2.5 Bullets / 4.3: the bounce draw", () => {
       }
       // The start position covers a wall.
       const spot = spawnFor(P, d);
-      const walled = arena({ maze: grid(240, 240, [spot]), player: P });
+      const walled = arena({ maze: grid(240, 240, [spot]), vermazer: P });
       const blocked = step(walled, fire(d));
       expect(blocked.shots, name).toEqual([]);
       expect(drawsUsed(walled.rng, blocked.rng), name).toBe(0);
@@ -965,7 +965,7 @@ describe("2.5 Bullets / 4.3: the bounce draw", () => {
 
   it("draws once for each diagonal shot, as each is fired", () => {
     // Holding a diagonal fire key fires again as soon as the reload is over.
-    const begin = arena({ maze: field, player: P });
+    const begin = arena({ maze: field, vermazer: P });
     let s = begin;
     let draws = 0;
     let shotsFired = 0;
@@ -983,7 +983,7 @@ describe("2.5 Bullets / 4.3: the bounce draw", () => {
   });
 });
 
-describe("2.6 Skill level: bouncing changes only the player's diagonal shots", () => {
+describe("2.6 Skill level: bouncing changes only the Vermazer's diagonal shots", () => {
   // Pairs of letters that differ only in bouncing: the same other features, accuracy and
   // burst chance.
   const PAIRS = [
@@ -1005,9 +1005,9 @@ describe("2.6 Skill level: bouncing changes only the player's diagonal shots", (
   function plain(s: GameState) {
     return {
       rng: s.rng,
-      player: where(s.player),
+      vermazer: where(s.vermazer),
       shots: s.shots.map(look),
-      snipeShots: s.snipeShots.map(look),
+      mazeratShots: s.mazeratShots.map(look),
       lives: s.lives,
       respawn: s.respawn,
       score: s.score,
@@ -1022,12 +1022,12 @@ describe("2.6 Skill level: bouncing changes only the player's diagonal shots", (
       for (const [name, d] of STRAIGHTS) {
         let a = arena({
           maze: room,
-          player: { x: 18, y: 18 },
+          vermazer: { x: 18, y: 18 },
           skill: `${off}1`,
         });
         let b = arena({
           maze: room,
-          player: { x: 18, y: 18 },
+          vermazer: { x: 18, y: 18 },
           skill: `${on}1`,
         });
         for (let t = 1; t <= 40; t++) {
@@ -1045,10 +1045,10 @@ describe("2.6 Skill level: bouncing changes only the player's diagonal shots", (
     (off, on) => {
       for (const [name, d] of DIAGONALS) {
         const { maze } = layout(ROW, d);
-        const a = watch(arena({ maze, player: P, skill: `${off}1` }), d, {
+        const a = watch(arena({ maze, vermazer: P, skill: `${off}1` }), d, {
           limit: K + 1,
         });
-        const b = watch(arena({ maze, player: P, skill: `${on}1` }), d, {
+        const b = watch(arena({ maze, vermazer: P, skill: `${on}1` }), d, {
           limit: K + 1,
         });
         expect(b.path, name).toEqual(a.path);
@@ -1064,17 +1064,17 @@ describe("2.6 Skill level: bouncing changes only the player's diagonal shots", (
   );
 });
 
-// --- Snipes ---------------------------------------------------------------------------------
+// --- Mazerats ---------------------------------------------------------------------------------
 
 function look(s: Shot): Flying {
   return { ...where(s), dir: dirOf(s) };
 }
 
-let snipeTemplate: Snipe | undefined;
+let mazeratTemplate: Mazerat | undefined;
 
-// A snipe that has just appeared, spawned by a lone hive in an open room.
-function newSnipe(): Snipe {
-  if (snipeTemplate !== undefined) return snipeTemplate;
+// A Mazerat that has just appeared, spawned by a lone nest in an open room.
+function newMazerat(): Mazerat {
+  if (mazeratTemplate !== undefined) return mazeratTemplate;
   const room = createGrid(64, 48, ({ x, y }) =>
     x === 0 || y === 0 ? "wall" : "open",
   );
@@ -1082,21 +1082,21 @@ function newSnipe(): Snipe {
   let state: GameState = {
     ...g,
     maze: room,
-    player: { ...g.player, x: 4, y: 4 },
-    hives: [{ ...g.hives[0], x: 40, y: 30, hits: 0 }],
-    snipes: [],
+    vermazer: { ...g.vermazer, x: 4, y: 4 },
+    nests: [{ ...g.nests[0], x: 40, y: 30, hits: 0 }],
+    mazerats: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
-  for (let t = 0; t < PATIENCE && state.snipes.length === 0; t++) {
+  for (let t = 0; t < PATIENCE && state.mazerats.length === 0; t++) {
     state = step(state, NO_INPUT);
   }
-  if (state.snipes.length === 0) throw new Error("No snipe appeared");
-  snipeTemplate = state.snipes[0];
-  return snipeTemplate;
+  if (state.mazerats.length === 0) throw new Error("No Mazerat appeared");
+  mazeratTemplate = state.mazerats[0];
+  return mazeratTemplate;
 }
 
-// A snipe at `p` going d, that takes its first step on the next tick.
-function snipe(p: Point, d: Dir): Snipe {
-  return { ...newSnipe(), x: p.x, y: p.y, dx: d[0], dy: d[1], turn: 1 };
+// A Mazerat at `p` going d, that takes its first step on the next tick.
+function mazerat(p: Point, d: Dir): Mazerat {
+  return { ...newMazerat(), x: p.x, y: p.y, dx: d[0], dy: d[1], turn: 1 };
 }

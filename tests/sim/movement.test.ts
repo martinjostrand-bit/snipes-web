@@ -17,7 +17,7 @@ import {
 import { playOn as step } from "../play-on";
 
 // Spec 2.1, 2.2, 2.10, 6.2 and 9.1 WP 06 and WP 07b: whole games run headless from a seed
-// and scripted input. The player covers a 4 x 4 footprint whose top-left cell is its
+// and scripted input. The Vermazer covers a 4 x 4 footprint whose top-left cell is its
 // position. Every tick the position is inside the grid, no cell of the footprint is a wall,
 // and the position is at most one cell (the short way round a wrapping edge) from where it
 // was; the maze is unchanged. Every move is the one 2.2 and 2.10 allow for the keys held:
@@ -26,7 +26,7 @@ import { playOn as step } from "../play-on";
 
 type Axis = InputState["moveX"];
 
-const SIZE = 4; // the player's footprint is SIZE x SIZE cells (2.10)
+const SIZE = 4; // the Vermazer's footprint is SIZE x SIZE cells (2.10)
 const SEEDS = Array.from({ length: 20 }, (_, i) => i * 7919 + 1);
 const TICKS = 60 * 60; // one minute at 60 ticks/s (4.3)
 const AXES: Axis[] = [-1, 0, 1];
@@ -81,20 +81,20 @@ function inputLog(seed: number, ticks: number): InputState[] {
 
 // A walk that explores the maze: every 5 to 24 ticks it holds a new input. Three times in
 // four that is a straight direction in which the footprint has room to move; otherwise it is
-// any direction or none, so the player also runs into walls, straight and diagonally.
+// any direction or none, so the Vermazer also runs into walls, straight and diagonally.
 function explore(
   seed: number,
   ticks: number,
   onTick: (state: GameState, tick: number, input: InputState) => void,
 ): GameState {
   const draw = drawer(seed);
-  // Without hives or snipes, which would kill the player and move it to a new place (WP 11).
-  let state: GameState = { ...createGame(seed), hives: [], snipes: [] };
+  // Without nests or Mazerats, which would kill the Vermazer and move it to a new place (WP 11).
+  let state: GameState = { ...createGame(seed), nests: [], mazerats: [] };
   let tick = 0;
   while (tick < ticks) {
     let input = randomInput(draw);
     if (draw(4) > 0) {
-      const { x, y } = state.player;
+      const { x, y } = state.vermazer;
       const open = STRAIGHT.filter(([dx, dy]) =>
         fits(state.maze, { x: x + dx, y: y + dy }),
       );
@@ -127,7 +127,7 @@ function inside(maze: Grid, { x, y }: Point): boolean {
   );
 }
 
-// The only position the player may move to from `from` with `input` held (2.1, 2.2, 2.10),
+// The only position the Vermazer may move to from `from` with `input` held (2.1, 2.2, 2.10),
 // or null if it must stay put. A diagonal takes the diagonal position if its footprint fits
 // and one of the two straight positions fits too, else the horizontal position, else the
 // vertical position, whichever fits first.
@@ -153,7 +153,7 @@ function allowedMove(
   return null;
 }
 
-// Checks one tick: the player stayed, or took the one move 2.2 allows for the held input.
+// Checks one tick: the Vermazer stayed, or took the one move 2.2 allows for the held input.
 function ruleProblem(
   maze: Grid,
   before: Point,
@@ -185,13 +185,13 @@ function play(seed: number, log: readonly InputState[]): GameState {
   return state;
 }
 
-describe("6.2 Invariants: no cell of the player's footprint is ever a wall (2.10)", () => {
+describe("6.2 Invariants: no cell of the Vermazer's footprint is ever a wall (2.10)", () => {
   it.each(SEEDS)("holds every tick of a minute's walk (seed %d)", (seed) => {
     const game = createGame(seed);
     const maze = game.maze;
     const visited = new Set<string>();
     const problems: string[] = [];
-    let previous: Point = { x: game.player.x, y: game.player.y };
+    let previous: Point = { x: game.vermazer.x, y: game.vermazer.y };
     if (!fits(maze, previous)) {
       problems.push(
         `start: footprint on a wall at ${previous.x},${previous.y}`,
@@ -199,7 +199,7 @@ describe("6.2 Invariants: no cell of the player's footprint is ever a wall (2.10
     }
 
     const end = explore(seed, TICKS, (state, tick) => {
-      const now = { x: state.player.x, y: state.player.y };
+      const now = { x: state.vermazer.x, y: state.vermazer.y };
       if (!inside(maze, now)) {
         problems.push(`tick ${tick}: outside the grid at ${now.x},${now.y}`);
       } else if (!fits(maze, now)) {
@@ -219,21 +219,21 @@ describe("6.2 Invariants: no cell of the player's footprint is ever a wall (2.10
 
     expect(problems).toEqual([]);
     expect(end.maze).toEqual(maze);
-    // Guards against a player that hardly moves, which would pass the checks above.
+    // Guards against a Vermazer that hardly moves, which would pass the checks above.
     expect(visited.size).toBeGreaterThan(10);
   });
 });
 
-describe("2.2 Player: every move follows the movement rules (2.10 footprint)", () => {
+describe("2.2 Vermazer: every move follows the movement rules (2.10 footprint)", () => {
   it.each(SEEDS)("in a generated maze (seed %d)", (seed) => {
     const game = createGame(seed);
     const maze = game.maze;
     const problems: string[] = [];
-    let previous: Point = { x: game.player.x, y: game.player.y };
+    let previous: Point = { x: game.vermazer.x, y: game.vermazer.y };
     let moves = 0;
 
     explore(seed, TICKS, (state, tick, input) => {
-      const after = { x: state.player.x, y: state.player.y };
+      const after = { x: state.vermazer.x, y: state.vermazer.y };
       const problem = ruleProblem(maze, previous, after, input, tick);
       if (problem !== null) problems.push(problem);
       if (after.x !== previous.x || after.y !== previous.y) moves++;
@@ -270,16 +270,16 @@ describe("2.2 Player: every move follows the movement rules (2.10 footprint)", (
     let state: GameState = {
       ...game,
       maze,
-      player: { ...game.player, x: start.x, y: start.y },
-      hives: [],
-      snipes: [],
+      vermazer: { ...game.vermazer, x: start.x, y: start.y },
+      nests: [],
+      mazerats: [],
     };
     const problems: string[] = [];
     const visited = new Set<string>();
     inputLog(seed + 7, TICKS).forEach((input, tick) => {
-      const before = { x: state.player.x, y: state.player.y };
+      const before = { x: state.vermazer.x, y: state.vermazer.y };
       state = step(state, input);
-      const after = { x: state.player.x, y: state.player.y };
+      const after = { x: state.vermazer.x, y: state.vermazer.y };
       if (!inside(maze, after) || !fits(maze, after)) {
         problems.push(
           `tick ${tick}: footprint on a wall at ${after.x},${after.y}`,
@@ -305,12 +305,12 @@ describe("6.2 Determinism with movement", () => {
     },
   );
 
-  it("a different input log takes the player along a different path", () => {
+  it("a different input log takes the Vermazer along a different path", () => {
     const path = (log: readonly InputState[]): string[] => {
       let state = createGame(3);
       return log.map((input) => {
         state = step(state, input);
-        return `${state.player.x},${state.player.y}`;
+        return `${state.vermazer.x},${state.vermazer.y}`;
       });
     };
     expect(path(inputLog(100, TICKS))).not.toEqual(path(inputLog(200, TICKS)));

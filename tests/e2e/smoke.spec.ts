@@ -13,9 +13,9 @@ test("M0: shows the title and version", async ({ page }) => {
 
   await page.goto("/");
 
-  await expect(page).toHaveTitle("Snipes Web");
+  await expect(page).toHaveTitle("Vermaze 82");
   await expect(
-    page.getByRole("img", { name: `Snipes Web v${version}` }),
+    page.getByRole("img", { name: `Vermaze 82 v${version}` }),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });

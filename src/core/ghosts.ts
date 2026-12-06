@@ -1,5 +1,5 @@
 import { overlaps, wrap, type Box, type Grid, type Point } from "./grid";
-import { playerBox } from "./player";
+import { vermazerBox } from "./vermazer";
 import { nextFloat, type Rng } from "./rng";
 import {
   canStep,
@@ -7,9 +7,9 @@ import {
   directionIndex,
   facesRight,
   toward,
-  type Snipe,
+  type Mazerat,
   type Turn,
-} from "./snipes";
+} from "./mazerats";
 
 // Spec 2.10: a ghost covers GHOST_SIZE x GHOST_SIZE cells; its position is its top-left cell.
 export const GHOST_SIZE = 2;
@@ -47,35 +47,35 @@ export function ghostBox(ghost: Point): Box {
   return { x: ghost.x, y: ghost.y, width: GHOST_SIZE, height: GHOST_SIZE };
 }
 
-// Spec 2.4: the ghost a snipe hit on its spear half leaves on its face half, with the snipe's
+// Spec 2.4: the ghost a Mazerat hit on its spear half leaves on its face half, with the Mazerat's
 // direction and turning sense, not in straight mode. It counts down in the tick it appears, so
-// its first step is on the 3rd tick after it. `id` is its own identity, not the snipe's (3).
-export function ghostFrom(maze: Grid, snipe: Snipe, id: number): Ghost {
+// its first step is on the 3rd tick after it. `id` is its own identity, not the Mazerat's (3).
+export function ghostFrom(maze: Grid, mazerat: Mazerat, id: number): Ghost {
   const face = wrap(maze, {
-    x: snipe.x + (facesRight(snipe) ? GHOST_SIZE : 0),
-    y: snipe.y,
+    x: mazerat.x + (facesRight(mazerat) ? GHOST_SIZE : 0),
+    y: mazerat.y,
   });
   return {
     ...face,
-    dx: snipe.dx,
-    dy: snipe.dy,
-    turn: snipe.turn,
+    dx: mazerat.dx,
+    dy: mazerat.dy,
+    turn: mazerat.turn,
     straight: false,
     wait: FIRST_STEP_TICKS,
     id,
   };
 }
 
-// Spec 2.4 and 4.3: every ghost whose wait is over steps, in the order they appeared. `hives`
-// block them, and so does the player at `player` while `inPlay`; while it is out of play they
+// Spec 2.4 and 4.3: every ghost whose wait is over steps, in the order they appeared. `nests`
+// block them, and so does the Vermazer at `vermazer` while `inPlay`; while it is out of play they
 // head for where it died. Returns the ghosts and the index of the one that burst, killing the
-// player, or -1. After a burst the player is out of play for the ghosts that step later.
+// Vermazer, or -1. After a burst the Vermazer is out of play for the ghosts that step later.
 export function stepGhosts(
   maze: Grid,
   start: Rng,
-  hives: readonly Box[],
+  nests: readonly Box[],
   ghosts: readonly Ghost[],
-  player: Point,
+  vermazer: Point,
   inPlay: boolean,
   burstChance: number,
 ): { rng: Rng; ghosts: Ghost[]; burst: number } {
@@ -91,9 +91,9 @@ export function stepGhosts(
     [moved, rng] = moveGhost(
       maze,
       rng,
-      hives,
+      nests,
       ghost,
-      player,
+      vermazer,
       inPlay && burst < 0,
       burstChance,
     );
@@ -104,16 +104,16 @@ export function stepGhosts(
 }
 
 // Spec 2.4: one step by the original's heading rule. Out of straight mode a ghost next to the
-// player on a diagonal may burst (undefined); otherwise it tries a candidate from the distances
-// X and Y and the direction P to the player, and if that is blocked it draws a random
-// direction, turning straight mode on when the player is far. From there, and in straight
+// Vermazer on a diagonal may burst (undefined); otherwise it tries a candidate from the distances
+// X and Y and the direction P to the Vermazer, and if that is blocked it draws a random
+// direction, turning straight mode on when the Vermazer is far. From there, and in straight
 // mode, it turns one-eighth at a time in its own sense until a way is open.
 function moveGhost(
   maze: Grid,
   start: Rng,
-  hives: readonly Box[],
+  nests: readonly Box[],
   ghost: Ghost,
-  player: Point,
+  vermazer: Point,
   inPlay: boolean,
   burstChance: number,
 ): [ghost: Ghost | undefined, next: Rng] {
@@ -122,12 +122,12 @@ function moveGhost(
     const [dx, dy] = DIRECTIONS[i];
     return wrap(maze, { x: ghost.x + dx, y: ghost.y + dy });
   };
-  const onPlayer = (i: number): boolean =>
-    overlaps(maze, ghostBox(to(i)), playerBox(player));
-  // Spec 2.4: overlapping the player blocks a step only while it is in play, and does not
+  const onVermazer = (i: number): boolean =>
+    overlaps(maze, ghostBox(to(i)), vermazerBox(vermazer));
+  // Spec 2.4: overlapping the Vermazer blocks a step only while it is in play, and does not
   // count in the corner-gap test.
   const open = (i: number): boolean =>
-    canStep(maze, hives, ghostBox(ghost), i) && !(inPlay && onPlayer(i));
+    canStep(maze, nests, ghostBox(ghost), i) && !(inPlay && onVermazer(i));
   const turned = (i: number, k: number): number =>
     (((i + k) % DIRECTIONS.length) + DIRECTIONS.length) % DIRECTIONS.length;
   const go = (i: number, straight: boolean): [Ghost, Rng] => {
@@ -140,12 +140,12 @@ function moveGhost(
   let dir = directionIndex(ghost.dx, ghost.dy);
   let straight = ghost.straight;
   if (!straight) {
-    const { dir: p, dx, dy } = toward(maze, ghost, player);
+    const { dir: p, dx, dy } = toward(maze, ghost, vermazer);
     const X = Math.floor(Math.abs(dx) / 2);
     const Y = Math.floor(Math.abs(dy) / 2);
     const diagonal = p % 2 === 1;
     let candidate: number;
-    if (inPlay && X + Y <= BURST_RANGE && diagonal && onPlayer(p)) {
+    if (inPlay && X + Y <= BURST_RANGE && diagonal && onVermazer(p)) {
       // 1.1: on failure the candidate is P, skipping the side steps, as in the original.
       let v: number;
       [v, rng] = nextFloat(rng);

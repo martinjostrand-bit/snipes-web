@@ -1,6 +1,6 @@
 ---
 name: spec-reviewer
-description: Reviews new or changed Snipes Web spec text for ambiguity, conflicts and testability. Use when SPEC.md changes, before implementation.
+description: Reviews new or changed Vermaze 82 spec text for ambiguity, conflicts and testability. Use when SPEC.md changes, before implementation.
 tools: Read, Grep, Glob
 effort: high
 ---

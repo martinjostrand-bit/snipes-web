@@ -1,6 +1,6 @@
-// Spec 2.7: the points for each hive, snipe and ghost a player's shot destroys.
-export const HIVE_POINTS = 100;
-export const SNIPE_POINTS = 10;
+// Spec 2.7: the points for each nest, Mazerat and ghost a Vermazer's shot destroys.
+export const NEST_POINTS = 100;
+export const MAZERAT_POINTS = 10;
 export const GHOST_POINTS = 10;
 
 // Spec 2.7: the level bonus is 100·L + 5·max(0, 300 − ⌊T/60⌋), where L is the lives left and T

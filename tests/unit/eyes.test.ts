@@ -9,21 +9,21 @@ import {
 // Spec 2.7 (WP 13): these tests go on after a level is cleared; see play-on.ts.
 import { playOn as step } from "../play-on";
 
-// Spec 3 (Player, spec v0.14 and v0.25) and 9.1 WP 11b and WP 11c: the player's pupils look in
-// the direction of the last shot the player fired, one of the 8, and straight ahead at the
-// start. (WP 11c redraws the player after the original's two square eyes above ◄►; the slit
+// Spec 3 (Vermazer, spec v0.14 and v0.25) and 9.1 WP 11b and WP 11c: the Vermazer's pupils look in
+// the direction of the last shot the Vermazer fired, one of the 8, and straight ahead at the
+// start. (WP 11c redraws the Vermazer after the original's two square eyes above ◄►; the slit
 // drawn for each direction is checked in tests/unit/sprites.test.ts.) They turn only when a shot is actually fired, not when a fire key is held without a
 // shot: with Space held, during the reload, or with the shot's start position blocked (2.5).
 //
 // `state.aim` is where the pupils look: `{ x: 0, y: 0 }` is straight ahead (out of the
 // screen, pupils centred), otherwise a firing direction with x and y each -1, 0 or 1 (y grows
-// downwards, so up is y = -1). A new game starts looking straight ahead. Each shot the player
+// downwards, so up is y = -1). A new game starts looking straight ahead. Each shot the Vermazer
 // fires turns the pupils to its direction, and they keep looking that way until the next
 // shot; moving, holding no fire key, or holding one without firing does not change it.
 //
 // Except in the last block, the cases fire only when a shot is due (2.5: at most one every 13
 // ticks) in an open field, so each fire key held fires a shot. Each case checks that a shot
-// was or was not fired by the count of the player's shots in flight (`state.shots`).
+// was or was not fired by the count of the Vermazer's shots in flight (`state.shots`).
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
@@ -56,7 +56,7 @@ function inField(): GameState {
   return {
     ...createGame(1),
     maze: createGrid(64, 48, () => "open"),
-    hives: [],
+    nests: [],
   };
 }
 
@@ -66,7 +66,7 @@ function steps(state: GameState, input: InputState, ticks: number) {
   return current;
 }
 
-describe("3 Presentation: Player — the pupils look straight ahead at the start", () => {
+describe("3 Presentation: Vermazer — the pupils look straight ahead at the start", () => {
   it.each([
     [0, "A1"],
     [1, "A1"],
@@ -77,7 +77,7 @@ describe("3 Presentation: Player — the pupils look straight ahead at the start
     expect(look(createGame(seed, skill))).toEqual(AHEAD);
   });
 
-  it("while no fire key has been held, also while the player moves", () => {
+  it("while no fire key has been held, also while the Vermazer moves", () => {
     let state = createGame(5);
     for (const input of [
       NO_INPUT,
@@ -91,7 +91,7 @@ describe("3 Presentation: Player — the pupils look straight ahead at the start
   });
 });
 
-describe("3 Presentation: Player — the pupils look in the last firing direction", () => {
+describe("3 Presentation: Vermazer — the pupils look in the last firing direction", () => {
   it.each(EIGHT)("firing %s turns them that way", (_name, d) => {
     const fired = step(inField(), fire(d));
     // The test's own check that a shot was fired.
@@ -108,7 +108,7 @@ describe("3 Presentation: Player — the pupils look in the last firing directio
     },
   );
 
-  it("follow each new firing direction, whichever way the player moves", () => {
+  it("follow each new firing direction, whichever way the Vermazer moves", () => {
     let state = inField();
     const moves: Dir[] = [
       [0, 0],
@@ -133,7 +133,7 @@ describe("3 Presentation: Player — the pupils look in the last firing directio
   });
 });
 
-describe("3 Presentation: Player — the pupils do not turn when a fire key is held without a shot", () => {
+describe("3 Presentation: Vermazer — the pupils do not turn when a fire key is held without a shot", () => {
   it.each(EIGHT)(
     "holding %s with Space held fires no shot and does not turn them (2.2)",
     (_name, d) => {
@@ -178,7 +178,7 @@ describe("3 Presentation: Player — the pupils do not turn when a fire key is h
   );
 
   it("holding a direction whose shot's start position is a wall fires no shot and does not turn them (2.5, 2.10)", () => {
-    // A wall column just right of the player's footprint (columns 14 to 17 from the start):
+    // A wall column just right of the Vermazer's footprint (columns 14 to 17 from the start):
     // a shot to the right, up-right or down-right would start on it.
     const game = inField();
     const maze = createGrid(64, 48, ({ x }) => (x === 18 ? "wall" : "open"));

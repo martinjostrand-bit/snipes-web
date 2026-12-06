@@ -9,27 +9,27 @@ import {
   type InputState,
 } from "../../src/core/state";
 
-// Spec 2.3, 2.5, 2.6, 2.10, 4.3, 6.2 and 9.1 WP 09: whole games with hives, run headless from
+// Spec 2.3, 2.5, 2.6, 2.10, 4.3, 6.2 and 9.1 WP 09: whole games with nests, run headless from
 // a seed, a skill level and scripted input. `createGame(seed, skill)` starts a game at a skill
-// level such as "A1"; `state.hives` are the live hives (4 x 4 footprints with `hits`, the hits
-// taken) and `state.snipes` the snipes on the map (4 x 2 footprints). Every tick:
+// level such as "A1"; `state.nests` are the live nests (4 x 4 footprints with `hits`, the hits
+// taken) and `state.mazerats` the Mazerats on the map (4 x 2 footprints). Every tick:
 //
-// - no cell covered by a hive or a snipe is a wall (2.10, 6.2);
+// - no cell covered by a nest or a Mazerat is a wall (2.10, 6.2);
 // - the number of enemies is at most the digit's maximum (2.6, 6.2);
-// - hives never move or appear, their hits only grow, one per shot that hits, and a hive
+// - nests never move or appear, their hits only grow, one per shot that hits, and a nest
 //   disappears only on its 20th hit (2.3, 6.2);
-// - each live hive spawns at most one snipe a tick, and a destroyed hive spawns no more.
+// - each live nest spawns at most one Mazerat a tick, and a destroyed nest spawns no more.
 //
 // Ghosts come with WP 15, so the games here use letters without ghosts (A to C).
 //
-// Spec 2.4 and 9.1 WP 10: snipes move and fire, and their shots (`state.snipeShots`) also
-// hit hives and kill snipes. A hit may come from a player's shot or a snipe's. Where a test
-// counts the snipes the hives spawn, it removes the snipes' shots as they appear, before they
+// Spec 2.4 and 9.1 WP 10: Mazerats move and fire, and their shots (`state.mazeratShots`) also
+// hit nests and kill Mazerats. A hit may come from a Vermazer's shot or a Mazerat's. Where a test
+// counts the Mazerats the nests spawn, it removes the Mazerats' shots as they appear, before they
 // first move (2.4: a shot first moves on the tick after it appears); the hunt removes the
-// snipes too, so that none gets in the way of the player's shots.
+// Mazerats too, so that none gets in the way of the Vermazer's shots.
 
 type Axis = InputState["moveX"];
-type Hive = GameState["hives"][number];
+type Nest = GameState["nests"][number];
 
 interface Box {
   readonly x: number;
@@ -38,16 +38,16 @@ interface Box {
   readonly height: number;
 }
 
-const PLAYER = 4;
+const VERMAZER = 4;
 const SHOT = 2;
-const HIVE = 4;
-const SNIPE_W = 4;
-const SNIPE_H = 2;
+const NEST = 4;
+const MAZERAT_W = 4;
+const MAZERAT_H = 2;
 const HITS = 20;
 const FIRE_TICKS = 13;
 const MINUTE = 60 * 60; // ticks in a minute at 60 ticks/s (4.3)
 const PATIENCE = 10 * MINUTE; // the longest the tests wait for spawning to fill the map
-const HIVES = [3, 3, 4, 4, 5, 5, 6, 8, 10]; // 2.6, digits 1 to 9
+const NESTS = [3, 3, 4, 4, 5, 5, 6, 8, 10]; // 2.6, digits 1 to 9
 const MAX_ENEMIES = [10, 20, 30, 40, 60, 80, 100, 120, 150]; // 2.6, digits 1 to 9
 const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const AXES: Axis[] = [-1, 0, 1];
@@ -159,7 +159,7 @@ interface Watch {
 }
 
 // Checks every tick against the invariants above, in a game in `maze` whose digit allows at
-// most `max` enemies. Each snipe is checked against the walls once per place it stands on.
+// most `max` enemies. Each Mazerat is checked against the walls once per place it stands on.
 function watch(maze: Grid, max: number): Watch {
   const problems: string[] = [];
   const seen = new Set<string>();
@@ -168,65 +168,65 @@ function watch(maze: Grid, max: number): Watch {
       if (problems.length < 20) problems.push(`tick ${n}: ${what}`);
     };
 
-    if (after.snipes.length > max) {
-      report(`${after.snipes.length} enemies, more than ${max}`);
+    if (after.mazerats.length > max) {
+      report(`${after.mazerats.length} enemies, more than ${max}`);
     }
-    for (const s of after.snipes) {
+    for (const s of after.mazerats) {
       const k = key(s);
       if (seen.has(k)) continue;
       seen.add(k);
-      if (!inside(maze, s)) report(`snipe outside at ${k}`);
-      else if (!clear(maze, box(s, SNIPE_W, SNIPE_H))) {
-        report(`snipe on a wall at ${k}`);
+      if (!inside(maze, s)) report(`Mazerat outside at ${k}`);
+      else if (!clear(maze, box(s, MAZERAT_W, MAZERAT_H))) {
+        report(`Mazerat on a wall at ${k}`);
       }
     }
 
-    const was = new Map(before.hives.map((h) => [key(h), h]));
+    const was = new Map(before.nests.map((h) => [key(h), h]));
     let hitsTaken = 0;
-    for (const h of after.hives) {
+    for (const h of after.nests) {
       const k = key(h);
       const old = was.get(k);
-      if (!inside(maze, h)) report(`hive outside at ${k}`);
-      else if (!clear(maze, box(h, HIVE, HIVE))) {
-        report(`hive on a wall at ${k}`);
+      if (!inside(maze, h)) report(`nest outside at ${k}`);
+      else if (!clear(maze, box(h, NEST, NEST))) {
+        report(`nest on a wall at ${k}`);
       }
       if (!Number.isInteger(h.hits) || h.hits < 0 || h.hits >= HITS) {
-        report(`a live hive at ${k} with ${h.hits} hits`);
+        report(`a live nest at ${k} with ${h.hits} hits`);
       }
       if (old === undefined) {
-        report(`a hive appeared at ${k}`);
+        report(`a nest appeared at ${k}`);
         continue;
       }
-      if (h.hits < old.hits) report(`hive at ${k} lost hits`);
+      if (h.hits < old.hits) report(`nest at ${k} lost hits`);
       hitsTaken += Math.max(0, h.hits - old.hits);
       was.delete(k);
     }
-    // The hives left in `was` were destroyed this tick, each by its 20th hit; every hit is a
-    // shot that was in flight, the player's or a snipe's, so a hive is never destroyed early.
+    // The nests left in `was` were destroyed this tick, each by its 20th hit; every hit is a
+    // shot that was in flight, the Vermazer's or a Mazerat's, so a nest is never destroyed early.
     for (const old of was.values()) hitsTaken += HITS - old.hits;
-    const inFlight = before.shots.length + before.snipeShots.length;
+    const inFlight = before.shots.length + before.mazeratShots.length;
     if (hitsTaken > inFlight) {
       report(
-        `${hitsTaken} hits needed (${was.size} hives destroyed) from ${inFlight} shots in flight`,
+        `${hitsTaken} hits needed (${was.size} nests destroyed) from ${inFlight} shots in flight`,
       );
     }
-    // Each live hive spawns at most one snipe a tick; with no hive, none appears.
-    const added = after.snipes.length - before.snipes.length;
-    if (added > before.hives.length) {
-      report(`${added} snipes spawned by ${before.hives.length} hives`);
+    // Each live nest spawns at most one Mazerat a tick; with no nest, none appears.
+    const added = after.mazerats.length - before.mazerats.length;
+    if (added > before.nests.length) {
+      report(`${added} Mazerats spawned by ${before.nests.length} nests`);
     }
   };
   return { problems, tick };
 }
 
-// --- A player that hunts the hives down ----------------------------------------------------
+// --- A Vermazer that hunts the nests down ----------------------------------------------------
 
-// Whether the player's footprint fits at each position, row-major.
-function playerFits(maze: Grid): Uint8Array {
+// Whether the Vermazer's footprint fits at each position, row-major.
+function vermazerFits(maze: Grid): Uint8Array {
   const fits = new Uint8Array(maze.width * maze.height);
   for (let y = 0; y < maze.height; y++) {
     for (let x = 0; x < maze.width; x++) {
-      fits[y * maze.width + x] = clear(maze, box({ x, y }, PLAYER, PLAYER))
+      fits[y * maze.width + x] = clear(maze, box({ x, y }, VERMAZER, VERMAZER))
         ? 1
         : 0;
     }
@@ -234,12 +234,12 @@ function playerFits(maze: Grid): Uint8Array {
   return fits;
 }
 
-// The positions where the player fits and touches no hive.
-function walkable(maze: Grid, fits: Uint8Array, hives: readonly Hive[]) {
+// The positions where the Vermazer fits and touches no nest.
+function walkable(maze: Grid, fits: Uint8Array, nests: readonly Nest[]) {
   const ok = Uint8Array.from(fits);
-  for (const h of hives) {
-    for (let dy = -PLAYER + 1; dy < HIVE; dy++) {
-      for (let dx = -PLAYER + 1; dx < HIVE; dx++) {
+  for (const h of nests) {
+    for (let dy = -VERMAZER + 1; dy < NEST; dy++) {
+      for (let dx = -VERMAZER + 1; dx < NEST; dx++) {
         const p = wrap(maze, { x: h.x + dx, y: h.y + dy });
         ok[p.y * maze.width + p.x] = 0;
       }
@@ -272,20 +272,20 @@ function distances(maze: Grid, ok: Uint8Array, from: Point): Int32Array {
 }
 
 // Spec 2.5 and 2.10, the test's own model of a straight shot from `start`: one cell at a time
-// until its footprint would cover a wall. Returns the index of the first hive it enters, or -1.
+// until its footprint would cover a wall. Returns the index of the first nest it enters, or -1.
 function shotHits(
   maze: Grid,
   start: Point,
   dx: number,
   dy: number,
-  hives: readonly Hive[],
+  nests: readonly Nest[],
 ): number {
   let p = start;
   for (let n = 0; n < 1000; n++) {
     const next = { x: p.x + dx, y: p.y + dy };
     if (!clear(maze, box(next, SHOT, SHOT))) return -1;
-    const hit = hives.findIndex((h) =>
-      overlaps(maze, box(next, SHOT, SHOT), box(h, HIVE, HIVE)),
+    const hit = nests.findIndex((h) =>
+      overlaps(maze, box(next, SHOT, SHOT), box(h, NEST, NEST)),
     );
     if (hit >= 0) return hit;
     p = next;
@@ -299,56 +299,60 @@ interface Spot {
   readonly dy: Axis;
 }
 
-// A walkable position from which a straight shot hits hive `target` first, and its firing
-// direction; the reachable one nearest the player, or undefined.
+// A walkable position from which a straight shot hits nest `target` first, and its firing
+// direction; the reachable one nearest the Vermazer, or undefined.
 function firingSpot(
   maze: Grid,
   ok: Uint8Array,
-  hives: readonly Hive[],
+  nests: readonly Nest[],
   target: number,
-  fromPlayer: Int32Array,
+  fromVermazer: Int32Array,
 ): Spot | undefined {
-  const h = hives[target];
+  const h = nests[target];
   let best: Spot | undefined;
   let bestDistance = Infinity;
   for (const [dx, dy] of STRAIGHT) {
     for (let gap = 0; gap <= 8; gap++) {
       for (let side = -2; side <= 2; side++) {
-        // The player beyond the hive's side opposite (dx, dy), `gap` cells from the place where
+        // The Vermazer beyond the nest's side opposite (dx, dy), `gap` cells from the place where
         // the shot appears, and `side` cells along that side.
         const at = wrap(maze, {
           x:
             dx > 0
-              ? h.x - PLAYER - SHOT - gap
+              ? h.x - VERMAZER - SHOT - gap
               : dx < 0
-                ? h.x + HIVE + SHOT + gap
+                ? h.x + NEST + SHOT + gap
                 : h.x + side,
           y:
             dy > 0
-              ? h.y - PLAYER - SHOT - gap
+              ? h.y - VERMAZER - SHOT - gap
               : dy < 0
-                ? h.y + HIVE + SHOT + gap
+                ? h.y + NEST + SHOT + gap
                 : h.y + side,
         });
         const i = at.y * maze.width + at.x;
-        if (ok[i] === 0 || fromPlayer[i] < 0 || fromPlayer[i] >= bestDistance) {
+        if (
+          ok[i] === 0 ||
+          fromVermazer[i] < 0 ||
+          fromVermazer[i] >= bestDistance
+        ) {
           continue;
         }
         const spawn = {
-          x: dx < 0 ? at.x - SHOT : dx > 0 ? at.x + PLAYER : at.x + 1,
-          y: dy < 0 ? at.y - SHOT : dy > 0 ? at.y + PLAYER : at.y + 1,
+          x: dx < 0 ? at.x - SHOT : dx > 0 ? at.x + VERMAZER : at.x + 1,
+          y: dy < 0 ? at.y - SHOT : dy > 0 ? at.y + VERMAZER : at.y + 1,
         };
         if (!clear(maze, box(spawn, SHOT, SHOT))) continue;
         if (
-          hives.some((o) =>
-            overlaps(maze, box(spawn, SHOT, SHOT), box(o, HIVE, HIVE)),
+          nests.some((o) =>
+            overlaps(maze, box(spawn, SHOT, SHOT), box(o, NEST, NEST)),
           )
         ) {
           continue;
         }
-        if (shotHits(maze, spawn, dx, dy, hives) !== target) continue;
+        if (shotHits(maze, spawn, dx, dy, nests) !== target) continue;
         best = { at, dx, dy };
-        bestDistance = fromPlayer[i];
+        bestDistance = fromVermazer[i];
       }
     }
   }
@@ -357,24 +361,24 @@ function firingSpot(
 
 interface Hunt {
   readonly problems: string[];
-  readonly hives: number;
+  readonly nests: number;
   readonly destroyed: number;
-  /** For each destroyed hive, the hits it was seen to take, in order, before it went. */
+  /** For each destroyed nest, the hits it was seen to take, in order, before it went. */
   readonly hitRuns: number[][];
-  /** For each destroyed hive, the shots fired at it until it went. */
+  /** For each destroyed nest, the shots fired at it until it went. */
   readonly shotsFired: number[];
-  /** For each destroyed hive, the player's shots still in flight when it went. */
+  /** For each destroyed nest, the Vermazer's shots still in flight when it went. */
   readonly inFlight: number[];
-  /** Snipes spawned by the end of the hunt, and after another minute with no hive. */
-  readonly snipesAtEnd: number;
-  readonly snipesLater: number;
+  /** Mazerats spawned by the end of the hunt, and after another minute with no nest. */
+  readonly mazeratsAtEnd: number;
+  readonly mazeratsLater: number;
   readonly spawnedDuringHunt: number;
 }
 
-// Walks to each hive in turn, along the shortest way that touches no hive, and fires at it
+// Walks to each nest in turn, along the shortest way that touches no nest, and fires at it
 // from a spot where every shot hits it, until it is destroyed. Then waits a minute. The
-// snipes are removed as they appear, before their first step, so none gets in the way.
-// How many of the player's shots `after` has that are not a shot of `before` moved on by one
+// Mazerats are removed as they appear, before their first step, so none gets in the way.
+// How many of the Vermazer's shots `after` has that are not a shot of `before` moved on by one
 // cell or left where it was: the shots fired this tick. Spec 2.5 (v0.25, WP 16c): a shot steps
 // on ticks 1, 3, 5, 6, 8, 10, 11, ... after it appears, so not on every tick.
 function newShots(
@@ -395,11 +399,11 @@ function hunt(seed: number, skill: string): Hunt {
   let state = createGame(seed, skill);
   const { maze } = state;
   const checks = watch(maze, MAX_ENEMIES[digitOf(skill) - 1]);
-  const fits = playerFits(maze);
+  const fits = vermazerFits(maze);
   const hitRuns: number[][] = [];
   const shotsFired: number[] = [];
   const inFlight: number[] = [];
-  const hives = state.hives.length;
+  const nests = state.nests.length;
   let tick = 0;
   let spawned = 0;
   const advance = (keys: InputState): void => {
@@ -407,32 +411,32 @@ function hunt(seed: number, skill: string): Hunt {
     const after = step(state, keys);
     tick++;
     checks.tick(before, after, tick);
-    spawned += Math.max(0, after.snipes.length - before.snipes.length);
-    state = { ...after, snipes: [], snipeShots: [] };
+    spawned += Math.max(0, after.mazerats.length - before.mazerats.length);
+    state = { ...after, mazerats: [], mazeratShots: [] };
   };
 
-  while (state.hives.length > 0 && checks.problems.length === 0) {
-    const ok = walkable(maze, fits, state.hives);
-    const here = { x: state.player.x, y: state.player.y };
-    const fromPlayer = distances(maze, ok, here);
+  while (state.nests.length > 0 && checks.problems.length === 0) {
+    const ok = walkable(maze, fits, state.nests);
+    const here = { x: state.vermazer.x, y: state.vermazer.y };
+    const fromVermazer = distances(maze, ok, here);
     let target = -1;
     let spot: Spot | undefined;
-    for (let i = 0; i < state.hives.length && spot === undefined; i++) {
-      spot = firingSpot(maze, ok, state.hives, i, fromPlayer);
+    for (let i = 0; i < state.nests.length && spot === undefined; i++) {
+      spot = firingSpot(maze, ok, state.nests, i, fromVermazer);
       target = i;
     }
     if (spot === undefined) {
       checks.problems.push(`seed ${seed}: the test found no spot to fire from`);
       break;
     }
-    const aim = { x: state.hives[target].x, y: state.hives[target].y };
+    const aim = { x: state.nests[target].x, y: state.nests[target].y };
 
     // Walk there.
     const toSpot = distances(maze, ok, spot.at);
     const limit =
-      tick + 3 * fromPlayer[spot.at.y * maze.width + spot.at.x] + 30;
-    while (!same(state.player, spot.at) && tick < limit) {
-      const { x, y } = state.player;
+      tick + 3 * fromVermazer[spot.at.y * maze.width + spot.at.x] + 30;
+    while (!same(state.vermazer, spot.at) && tick < limit) {
+      const { x, y } = state.vermazer;
       const d = toSpot[y * maze.width + x];
       const [mx, my]: [Axis, Axis] = STRAIGHT.find(([dx, dy]) => {
         const p = wrap(maze, { x: x + dx, y: y + dy });
@@ -440,12 +444,14 @@ function hunt(seed: number, skill: string): Hunt {
       }) ?? [0, 0];
       advance(input(mx, my, 0, 0));
     }
-    if (!same(state.player, spot.at)) {
-      checks.problems.push(`seed ${seed}: the player did not get to the spot`);
+    if (!same(state.vermazer, spot.at)) {
+      checks.problems.push(
+        `seed ${seed}: the Vermazer did not get to the spot`,
+      );
       break;
     }
 
-    // Fire until the hive is gone.
+    // Fire until the nest is gone.
     const run: number[] = [];
     let fired = 0;
     const stop = tick + (HITS + 10) * FIRE_TICKS;
@@ -453,47 +459,47 @@ function hunt(seed: number, skill: string): Hunt {
       const before = state;
       advance(input(0, 0, spot.dx, spot.dy));
       fired += newShots(maze, before.shots, state.shots);
-      const now = state.hives.find((h) => same(h, aim));
+      const now = state.nests.find((h) => same(h, aim));
       if (now === undefined) {
         inFlight.push(state.shots.length);
         break;
       }
-      const was = before.hives.find((h) => same(h, aim));
+      const was = before.nests.find((h) => same(h, aim));
       if (was !== undefined && now.hits !== was.hits) run.push(now.hits);
-      // The other hives take no hits.
-      for (const h of state.hives) {
-        const old = before.hives.find((o) => same(o, h));
+      // The other nests take no hits.
+      for (const h of state.nests) {
+        const old = before.nests.find((o) => same(o, h));
         if (!same(h, aim) && old !== undefined && old.hits !== h.hits) {
-          checks.problems.push(`tick ${tick}: hive at ${key(h)} was hit`);
+          checks.problems.push(`tick ${tick}: nest at ${key(h)} was hit`);
         }
       }
     }
-    if (state.hives.some((h) => same(h, aim))) {
-      checks.problems.push(`seed ${seed}: hive at ${key(aim)} not destroyed`);
+    if (state.nests.some((h) => same(h, aim))) {
+      checks.problems.push(`seed ${seed}: nest at ${key(aim)} not destroyed`);
       break;
     }
     hitRuns.push(run);
     shotsFired.push(fired);
   }
 
-  const snipesAtEnd = state.snipes.length;
+  const mazeratsAtEnd = state.mazerats.length;
   const spawnedDuringHunt = spawned;
   for (let t = 0; t < MINUTE && checks.problems.length === 0; t++) {
     const before = spawned;
     advance(NO_INPUT);
     if (spawned > before) {
-      checks.problems.push(`tick ${tick}: a snipe spawned with no hive left`);
+      checks.problems.push(`tick ${tick}: a Mazerat spawned with no nest left`);
     }
   }
   return {
     problems: checks.problems,
-    hives,
+    nests,
     destroyed: hitRuns.length,
     hitRuns,
     shotsFired,
     inFlight,
-    snipesAtEnd,
-    snipesLater: state.snipes.length,
+    mazeratsAtEnd,
+    mazeratsLater: state.mazerats.length,
     spawnedDuringHunt,
   };
 }
@@ -507,15 +513,15 @@ describe("2.6 Skill level / 6.2 Invariants: the enemies fill the map up to the d
       const skill = `${"ABC"[digit % 3]}${digit}`;
       const max = MAX_ENEMIES[digit - 1];
       const game = createGame(101 * digit, skill);
-      expect(game.hives).toHaveLength(HIVES[digit - 1]);
+      expect(game.nests).toHaveLength(NESTS[digit - 1]);
       const checks = watch(game.maze, max);
       let state = game;
       let reached = -1;
       for (let tick = 1; tick <= PATIENCE; tick++) {
         const before = state;
-        state = { ...step(state, NO_INPUT), snipeShots: [] };
+        state = { ...step(state, NO_INPUT), mazeratShots: [] };
         checks.tick(before, state, tick);
-        if (state.snipes.length === max) {
+        if (state.mazerats.length === max) {
           reached = tick;
           break;
         }
@@ -527,18 +533,18 @@ describe("2.6 Skill level / 6.2 Invariants: the enemies fill the map up to the d
       // It stays full: nothing is spawned beyond the maximum.
       for (let tick = 1; tick <= MINUTE; tick++) {
         const before = state;
-        state = { ...step(state, NO_INPUT), snipeShots: [] };
+        state = { ...step(state, NO_INPUT), mazeratShots: [] };
         checks.tick(before, state, reached + tick);
       }
       expect(checks.problems).toEqual([]);
-      expect(state.snipes).toHaveLength(max);
-      expect(state.hives).toHaveLength(HIVES[digit - 1]);
+      expect(state.mazerats).toHaveLength(max);
+      expect(state.nests).toHaveLength(NESTS[digit - 1]);
     },
     SLOW,
   );
 });
 
-describe("6.2 Invariants: hives and snipes every tick of a game with random moving and firing (2.3, 2.10)", () => {
+describe("6.2 Invariants: nests and Mazerats every tick of a game with random moving and firing (2.3, 2.10)", () => {
   const cases = [3, 4, 5].flatMap((seed) =>
     ["A1", "B5", "C9"].map((skill) => [seed * 7919, skill] as const),
   );
@@ -556,43 +562,43 @@ describe("6.2 Invariants: hives and snipes every tick of a game with random movi
         if (state.shots.length > 0) shotTicks++;
       }
       expect(checks.problems).toEqual([]);
-      // Guards: shots flew and snipes spawned.
+      // Guards: shots flew and Mazerats spawned.
       expect(shotTicks).toBeGreaterThan(100);
-      expect(state.snipes.length).toBeGreaterThan(0);
+      expect(state.mazerats.length).toBeGreaterThan(0);
     },
     SLOW,
   );
 });
 
-describe("2.3 Hives / 6.2 Invariants: hunting down every hive", () => {
+describe("2.3 Nests / 6.2 Invariants: hunting down every nest", () => {
   it.each([
     [1, "A1"],
     [2, "B3"],
     [3, "C9"],
   ] as const)(
-    "seed %d at %s: each hive takes exactly 20 hits, then no more snipes spawn",
+    "seed %d at %s: each nest takes exactly 20 hits, then no more Mazerats spawn",
     (seed, skill) => {
       const result = hunt(seed, skill);
       expect(result.problems).toEqual([]);
-      expect(result.hives).toBe(HIVES[digitOf(skill) - 1]);
-      expect(result.destroyed).toBe(result.hives);
-      // Every hive survived 19 hits, taken one shot at a time, and the 20th shot destroyed it.
+      expect(result.nests).toBe(NESTS[digitOf(skill) - 1]);
+      expect(result.destroyed).toBe(result.nests);
+      // Every nest survived 19 hits, taken one shot at a time, and the 20th shot destroyed it.
       // Spec 2.5 (v0.25, WP 16c): shots fly at 36 cells/s, so more shots than 20 may have been
       // fired when the 20th hits; those are still in flight.
       const nineteen = Array.from({ length: HITS - 1 }, (_, i) => i + 1);
       for (const run of result.hitRuns) expect(run).toEqual(nineteen);
       expect(result.shotsFired).toEqual(result.inFlight.map((n) => HITS + n));
-      // The hives spawned while they lived; no hive is left to spawn more.
+      // The nests spawned while they lived; no nest is left to spawn more.
       expect(result.spawnedDuringHunt).toBeGreaterThan(0);
-      expect(result.snipesLater).toBe(result.snipesAtEnd);
+      expect(result.mazeratsLater).toBe(result.mazeratsAtEnd);
     },
     SLOW,
   );
 });
 
-describe("6.2 Determinism with hives", () => {
+describe("6.2 Determinism with nests", () => {
   it.each([0, 1, 42, 2 ** 32 - 1])(
-    "seed %d and the same input log give the same hives and snipes",
+    "seed %d and the same input log give the same nests and Mazerats",
     (seed) => {
       const log = inputLog(seed + 9, 2 * MINUTE);
       let a = createGame(seed, "C7");
@@ -600,18 +606,18 @@ describe("6.2 Determinism with hives", () => {
       for (const keys of log) {
         a = step(a, keys);
         b = step(b, keys);
-        expect(a.hives).toEqual(b.hives);
-        expect(a.snipes).toEqual(b.snipes);
+        expect(a.nests).toEqual(b.nests);
+        expect(a.mazerats).toEqual(b.mazerats);
       }
       expect(a).toEqual(b);
-      expect(a.snipes.length).toBeGreaterThan(0);
+      expect(a.mazerats.length).toBeGreaterThan(0);
     },
     SLOW,
   );
 
   it("different skill levels give different games for the same seed", () => {
     expect(createGame(1, "A1")).not.toEqual(createGame(1, "A9"));
-    expect(createGame(1, "A1").hives).toHaveLength(3);
-    expect(createGame(1, "A9").hives).toHaveLength(10);
+    expect(createGame(1, "A1").nests).toHaveLength(3);
+    expect(createGame(1, "A9").nests).toHaveLength(10);
   });
 });

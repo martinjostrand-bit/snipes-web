@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Run an independent verifier on the current uncommitted Snipes Web change (spec 6.3) and report its verdict.
+description: Run an independent verifier on the current uncommitted Vermaze 82 change (spec 6.3) and report its verdict.
 argument-hint: "[WP]"
 arguments: [wp]
 effort: high

@@ -1,11 +1,11 @@
 ---
 name: developer
-description: Implements one Snipes Web work package until its tests pass, or fixes verifier findings. Use from /implement-wp.
+description: Implements one Vermaze 82 work package until its tests pass, or fixes verifier findings. Use from /implement-wp.
 disallowedTools: Agent
 effort: high
 ---
 
-You implement one work package of Snipes Web. The specification is `SPEC.md`. Its tests were already written from the spec by someone else and committed.
+You implement one work package of Vermaze 82. The specification is `SPEC.md`. Its tests were already written from the spec by someone else and committed.
 
 1. Read the work package's row in 9.1 and every section of the spec it touches.
 2. Read the tests for the package (`git log -1 --stat` and the files under `tests/`) and the code around the change. Follow its style.

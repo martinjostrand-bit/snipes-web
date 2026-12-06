@@ -7,16 +7,16 @@ import {
   type InputState,
 } from "../../src/core/state";
 import { canvasLabel } from "./canvas";
-import { hiveInSight, TICKS_PER_SECOND } from "./game";
+import { nestInSight, TICKS_PER_SECOND } from "./game";
 
 // Spec 3 and 9.1 WP 13: the screens, read through the canvas's accessible name. The canvas
 // text is invisible to screen readers and tests, so the page repeats the text of the screen
 // it shows in the canvas's `aria-label`, as it has done for the title and version since M0:
 //
-// - title: the name and version ("Snipes Web v0.5.0"), the skill level shown (such as "A1")
+// - title: the name and version ("Vermaze 82 v0.5.0"), the skill level shown (such as "A1")
 //   and the best score for it ("Best: 0", "Best 0" or "Best score: 0");
 // - playing: the HUD: the score ("Score: 120"), the lives ("Lives: 3"), the skill level, the
-//   hives left ("Hives: 2") and the enemies left ("Snipes: 4" or "Enemies: 4");
+//   nests left ("Nests: 2") and the enemies left ("Mazerats: 4" or "Enemies: 4");
 // - paused: "Paused" (with the HUD, or not);
 // - won and game over: "You won" or "Game over", the score, the best score for the skill level
 //   and, only when the score is a new best, "New best!".
@@ -33,8 +33,8 @@ const NEW_BEST = /\bnew best!/i;
 const SCORE = /(?<!best\s)\bscore\b:?\s*(\d+)/i;
 const BEST = /\bbest\b(?:\s+score)?:?\s*(\d+)/i;
 const LIVES = /\blives\b:?\s*(\d+)/i;
-const HIVES = /\bhives\b:?\s*(\d+)/i;
-const ENEMIES = /\b(?:snipes|enemies)\b:?\s*(\d+)/i;
+const NESTS = /\bnests\b:?\s*(\d+)/i;
+const ENEMIES = /\b(?:mazerats|enemies)\b:?\s*(\d+)/i;
 const SKILL = /\b([A-Z][1-9])\b/;
 
 // Which screen a label shows, or undefined if none.
@@ -43,7 +43,7 @@ export function screenOf(label: string): Screen | undefined {
   if (WON.test(label)) return "won";
   if (OVER.test(label)) return "over";
   if (LIVES.test(label)) return "playing";
-  if (label.includes("Snipes Web")) return "title";
+  if (label.includes("Vermaze 82")) return "title";
   return undefined;
 }
 
@@ -60,7 +60,7 @@ export interface Shown {
   readonly best: number | undefined;
   readonly newBest: boolean;
   readonly lives: number | undefined;
-  readonly hives: number | undefined;
+  readonly nests: number | undefined;
   readonly enemies: number | undefined;
 }
 
@@ -73,7 +73,7 @@ export function read(label: string): Shown {
     best: numberIn(label, BEST),
     newBest: NEW_BEST.test(label),
     lives: numberIn(label, LIVES),
-    hives: numberIn(label, HIVES),
+    nests: numberIn(label, NESTS),
     enemies: numberIn(label, ENEMIES),
   };
 }
@@ -130,7 +130,7 @@ export interface Ending {
 const endings = new Map<string, Ending>();
 
 // Spec 2.2 and 2.6: the first seed in which, at `skill` with one fire key held from the first
-// tick, the player scores and loses every life, and the game is over within 30 seconds. The
+// tick, the Vermazer scores and loses every life, and the game is over within 30 seconds. The
 // game is over at the end of the 120th tick after the death that leaves 0 lives, unless the
 // level is cleared first; up to that tick the game runs as before WP 13.
 export function gameOverRun(skill: string): Ending {
@@ -164,19 +164,19 @@ export interface HudSight {
   readonly seed: number;
   /** The fire key held from the game's first tick. */
   readonly key: string;
-  /** A tick after a hive has been destroyed, around which the HUD stays the same. */
+  /** A tick after a nest has been destroyed, around which the HUD stays the same. */
   readonly tick: number;
   readonly state: GameState;
 }
 
 let hudSight: HudSight | undefined;
 
-// Spec 2.7 and 3: holding the fire key that hits the hive in sight (game.ts) from the first
-// tick, the hive is destroyed; the first tick after that around which, for 20 ticks either
-// way, the score, the lives, the hives and the snipes stay the same.
-export function hiveShotDown(): HudSight {
+// Spec 2.7 and 3: holding the fire key that hits the nest in sight (game.ts) from the first
+// tick, the nest is destroyed; the first tick after that around which, for 20 ticks either
+// way, the score, the lives, the nests and the Mazerats stay the same.
+export function nestShotDown(): HudSight {
   if (hudSight !== undefined) return hudSight;
-  const sight = hiveInSight();
+  const sight = nestInSight();
   const keys: Record<string, string> = {
     "-1,0": "KeyA",
     "1,0": "KeyD",
@@ -192,10 +192,10 @@ export function hiveShotDown(): HudSight {
   const same = (a: GameState, b: GameState): boolean =>
     a.score === b.score &&
     a.lives === b.lives &&
-    a.hives.length === b.hives.length &&
-    a.snipes.length === b.snipes.length;
-  const destroyed = states.findIndex((s) => s.hives.length < game.hives.length);
-  if (destroyed < 0) throw new Error("The hive in sight was not destroyed");
+    a.nests.length === b.nests.length &&
+    a.mazerats.length === b.mazerats.length;
+  const destroyed = states.findIndex((s) => s.nests.length < game.nests.length);
+  if (destroyed < 0) throw new Error("The nest in sight was not destroyed");
   for (let tick = destroyed + 20; tick + 20 < states.length; tick++) {
     if (states[tick].lives < game.lives) break;
     let steady = true;
@@ -212,5 +212,5 @@ export function hiveShotDown(): HudSight {
       return hudSight;
     }
   }
-  throw new Error("The HUD never stayed the same after the hive was destroyed");
+  throw new Error("The HUD never stayed the same after the nest was destroyed");
 }

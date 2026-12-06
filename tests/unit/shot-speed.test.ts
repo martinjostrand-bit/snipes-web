@@ -14,7 +14,7 @@ import { playOn as step } from "../play-on";
 //
 // - A shot steps on the tick after it appears and then every 2, 2 and 1 ticks in a repeating
 //   cycle: on ticks 1, 3, 5, 6, 8, 10, 11, ... after the tick it appears, 3 steps every 5
-//   ticks. Between steps it does not move. This holds for the player's shots and the snipes',
+//   ticks. Between steps it does not move. This holds for the Vermazer's shots and the Mazerats',
 //   straight and diagonal; a step of a diagonal shot is its two straight steps (2.5, WP 16b).
 // - Hits are found in the first stage of every tick, also on a tick when the shot does not
 //   step: an entity that steps onto a shot between its steps is hit in the first stage of the
@@ -24,7 +24,7 @@ import { playOn as step } from "../play-on";
 //   row: ticks 1 and 3 for a shot fired with its footprint touching both walls.
 // - The fire rate is unchanged: a held fire key fires every 13 ticks.
 //
-// The shots are `state.shots` and `state.snipeShots`, each with its position (`x`, `y`, the
+// The shots are `state.shots` and `state.mazeratShots`, each with its position (`x`, `y`, the
 // top-left cell of its 2 x 2 footprint) and direction (`dx`, `dy`). Anything else a shot
 // holds, such as its place in its step cycle, is the implementation's: the tests compare only
 // these, and a shot they put into a state has nothing else, so it counts as one that appeared
@@ -34,7 +34,7 @@ import { playOn as step } from "../play-on";
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
 type Shot = GameState["shots"][number];
-type Snipe = GameState["snipes"][number];
+type Mazerat = GameState["mazerats"][number];
 
 interface Flying {
   readonly x: number;
@@ -42,12 +42,12 @@ interface Flying {
   readonly dir: Dir;
 }
 
-const PLAYER = 4; // the player's footprint is PLAYER x PLAYER cells (2.10)
+const VERMAZER = 4; // the Vermazer's footprint is VERMAZER x VERMAZER cells (2.10)
 const SHOT = 2; // a shot's footprint is SHOT x SHOT cells (2.10)
-const SNIPE_W = 4; // a snipe's footprint is SNIPE_W x SNIPE_H cells (2.10)
-const SNIPE_H = 2;
-const KEEP = 3 / 4; // a snipe's keep chance (2.4)
-const FIRE_TICKS = 13; // 2.5: ticks from one of the player's shots to the next
+const MAZERAT_W = 4; // a Mazerat's footprint is MAZERAT_W x MAZERAT_H cells (2.10)
+const MAZERAT_H = 2;
+const KEEP = 3 / 4; // a Mazerat's keep chance (2.4)
+const FIRE_TICKS = 13; // 2.5: ticks from one of the Vermazer's shots to the next
 const MOST = 8; // 2.5: N is at most 8
 const PATIENCE = 10 * 60 * 60; // ten minutes of ticks, the longest a test waits for a spawn
 
@@ -130,19 +130,19 @@ function grid(width: number, height: number, walls: readonly Point[] = []) {
   );
 }
 
-// Spec 2.10: where a player's shot fired d appears, next to the player at p.
+// Spec 2.10: where a Vermazer's shot fired d appears, next to the Vermazer at p.
 function spawnFor(p: Point, [dx, dy]: Dir): Point {
   return {
-    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + PLAYER : p.x + 1,
-    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + PLAYER : p.y + 1,
+    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + VERMAZER : p.x + 1,
+    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + VERMAZER : p.y + 1,
   };
 }
 
-// Spec 2.4: where a snipe at p firing d puts its shot.
-function snipeShotStart(p: Point, [dx, dy]: Dir): Point {
+// Spec 2.4: where a Mazerat at p firing d puts its shot.
+function mazeratShotStart(p: Point, [dx, dy]: Dir): Point {
   return {
-    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + SNIPE_W : p.x + 1,
-    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + SNIPE_H : p.y,
+    x: dx < 0 ? p.x - SHOT : dx > 0 ? p.x + MAZERAT_W : p.x + 1,
+    y: dy < 0 ? p.y - SHOT : dy > 0 ? p.y + MAZERAT_H : p.y,
   };
 }
 
@@ -185,7 +185,7 @@ function rngIn(...ranges: (readonly [number, number])[]): Rng {
   throw new Error(`No PRNG state for ${key}`);
 }
 
-const KEEPS = [0, KEEP] as const; // a snipe's keep chance succeeds (2.4)
+const KEEPS = [0, KEEP] as const; // a Mazerat's keep chance succeeds (2.4)
 const SURE = [0, 1 / 4096] as const; // below every fire chance 2.4 can give
 
 // --- Games ---------------------------------------------------------------------------------
@@ -195,28 +195,28 @@ const P = { x: 100, y: 100 };
 
 interface Setup {
   readonly maze?: Grid;
-  readonly player?: Point;
+  readonly vermazer?: Point;
   readonly skill?: string;
   readonly rng?: Rng;
-  readonly snipes?: readonly Snipe[];
+  readonly mazerats?: readonly Mazerat[];
   readonly shots?: readonly Shot[];
-  readonly snipeShots?: readonly Shot[];
+  readonly mazeratShots?: readonly Shot[];
 }
 
-// A game at `skill` (A1 if not given) in `maze` (the open field if not given) with the player
-// at `player` (P if not given), in play, and only what the setup names: no hives, snipes,
+// A game at `skill` (A1 if not given) in `maze` (the open field if not given) with the Vermazer
+// at `vermazer` (P if not given), in play, and only what the setup names: no nests, Mazerats,
 // ghosts or shots otherwise.
 function arena(setup: Setup = {}): GameState {
   const g = createGame(1, setup.skill ?? "A1");
   return {
     ...g,
     maze: setup.maze ?? field,
-    player: { ...g.player, ...(setup.player ?? P) },
-    hives: [],
-    snipes: setup.snipes ?? [],
+    vermazer: { ...g.vermazer, ...(setup.vermazer ?? P) },
+    nests: [],
+    mazerats: setup.mazerats ?? [],
     ghosts: [],
     shots: setup.shots ?? [],
-    snipeShots: setup.snipeShots ?? [],
+    mazeratShots: setup.mazeratShots ?? [],
     rng: setup.rng ?? g.rng,
     respawn: 0,
   };
@@ -235,10 +235,10 @@ function quiet(ticks: number): InputState[] {
   return Array.from({ length: ticks }, () => NO_INPUT);
 }
 
-let template: Snipe | undefined;
+let template: Mazerat | undefined;
 
-// A snipe that has just appeared, spawned by a lone hive in an open room.
-function newSnipe(): Snipe {
+// A Mazerat that has just appeared, spawned by a lone nest in an open room.
+function newMazerat(): Mazerat {
   if (template !== undefined) return template;
   const room = createGrid(64, 48, ({ x, y }) =>
     x === 0 || y === 0 ? "wall" : "open",
@@ -247,29 +247,29 @@ function newSnipe(): Snipe {
   let state: GameState = {
     ...g,
     maze: room,
-    player: { ...g.player, x: 4, y: 4 },
-    hives: [{ ...g.hives[0], x: 40, y: 30, hits: 0 }],
-    snipes: [],
+    vermazer: { ...g.vermazer, x: 4, y: 4 },
+    nests: [{ ...g.nests[0], x: 40, y: 30, hits: 0 }],
+    mazerats: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
-  for (let t = 0; t < PATIENCE && state.snipes.length === 0; t++) {
+  for (let t = 0; t < PATIENCE && state.mazerats.length === 0; t++) {
     state = step(state, NO_INPUT);
   }
-  if (state.snipes.length === 0) throw new Error("No snipe appeared");
-  template = state.snipes[0];
+  if (state.mazerats.length === 0) throw new Error("No Mazerat appeared");
+  template = state.mazerats[0];
   return template;
 }
 
-// A snipe at `p` going d, that takes its first step on the next tick, as a new snipe does.
-function snipe(p: Point, [dx, dy]: Dir): Snipe {
-  return { ...newSnipe(), x: p.x, y: p.y, dx, dy, turn: 1 };
+// A Mazerat at `p` going d, that takes its first step on the next tick, as a new Mazerat does.
+function mazerat(p: Point, [dx, dy]: Dir): Mazerat {
+  return { ...newMazerat(), x: p.x, y: p.y, dx, dy, turn: 1 };
 }
 
 // --- Bouncing shots: which draw gives which N (2.5) ----------------------------------------
 
 // A corridor 200 cells long, open from row 1 to row 8, with walls on rows 0 and 9: a shot
-// fired down-right along it bounces off its two walls, away from the player at its left end.
+// fired down-right along it bounces off its two walls, away from the Vermazer at its left end.
 const corridor = createGrid(200, 10, ({ y }) =>
   y === 0 || y === 9 ? "wall" : "open",
 );
@@ -283,7 +283,7 @@ function bounceTable(): number[] {
   table = range(0, 7).map((b) => {
     let s = arena({
       maze: corridor,
-      player: { x: 10, y: 1 },
+      vermazer: { x: 10, y: 1 },
       skill: "G1",
       rng: rngIn([b / 8, b / 8 + 1 / 64]),
     });
@@ -311,7 +311,7 @@ function mostBounces(): Rng {
 
 describe("2.5 Bullets: a shot steps on ticks 1, 3, 5, 6, 8, 10 and 11 after it appears", () => {
   it.each(EIGHT)(
-    "the player's shot fired %s, and between its steps it does not move",
+    "the Vermazer's shot fired %s, and between its steps it does not move",
     (_name, d) => {
       const states = run(arena(), [fire(d), ...quiet(12)]);
       const start = spawnFor(P, d);
@@ -330,25 +330,25 @@ describe("2.5 Bullets: a shot steps on ticks 1, 3, 5, 6, 8, 10 and 11 after it a
   );
 
   it.each(EIGHT)(
-    "a snipe's shot fired %s by a snipe, and between its steps it does not move",
+    "a Mazerat's shot fired %s by a Mazerat, and between its steps it does not move",
     (_name, d) => {
-      // The snipe keeps on course one cell (2.4) and fires d at the player 30 cells on along
+      // The Mazerat keeps on course one cell (2.4) and fires d at the Vermazer 30 cells on along
       // d, where its shot does not reach in 12 ticks. Then it is taken away.
       const S = { x: 100, y: 100 };
       const end = plus(S, d);
       const begin = arena({
-        player: plus(end, d, 30),
-        snipes: [snipe(S, d)],
+        vermazer: plus(end, d, 30),
+        mazerats: [mazerat(S, d)],
         rng: rngIn(KEEPS, SURE),
       });
       const fired = step(begin, NO_INPUT);
-      const start = snipeShotStart(end, d);
-      expect(fired.snipeShots.map(look)).toEqual([flying(start, d)]);
-      const states = run({ ...fired, snipes: [] }, quiet(12));
+      const start = mazeratShotStart(end, d);
+      expect(fired.mazeratShots.map(look)).toEqual([flying(start, d)]);
+      const states = run({ ...fired, mazerats: [] }, quiet(12));
       let k = 0;
       for (let t = 1; t <= 12; t++) {
         if (STEP_TICKS.includes(t)) k++;
-        expect(states[t].snipeShots.map(look), `tick ${t}`).toEqual([
+        expect(states[t].mazeratShots.map(look), `tick ${t}`).toEqual([
           flying(plus(start, d, k), d),
         ]);
       }
@@ -356,19 +356,19 @@ describe("2.5 Bullets: a shot steps on ticks 1, 3, 5, 6, 8, 10 and 11 after it a
   );
 
   it.each(EIGHT)(
-    "a snipe's shot going %s put into a state steps on the next tick, then on the same cycle",
+    "a Mazerat's shot going %s put into a state steps on the next tick, then on the same cycle",
     (_name, d) => {
-      // The player is off the shot's line.
+      // The Vermazer is off the shot's line.
       const start = { x: 120, y: 120 };
-      const player = plus(start, [d[1], (0 - d[0]) as Axis], 20);
+      const vermazer = plus(start, [d[1], (0 - d[0]) as Axis], 20);
       const states = run(
-        arena({ player, snipeShots: [shot(start, d)] }),
+        arena({ vermazer, mazeratShots: [shot(start, d)] }),
         quiet(12),
       );
       let k = 0;
       for (let t = 1; t <= 12; t++) {
         if (STEP_TICKS.includes(t)) k++;
-        expect(states[t].snipeShots.map(look), `tick ${t}`).toEqual([
+        expect(states[t].mazeratShots.map(look), `tick ${t}`).toEqual([
           flying(plus(start, d, k), d),
         ]);
       }
@@ -378,7 +378,7 @@ describe("2.5 Bullets: a shot steps on ticks 1, 3, 5, 6, 8, 10 and 11 after it a
 
 describe("2.5 Bullets: 36 cells/s, 3 steps every 5 ticks", () => {
   it.each(EIGHT)(
-    "the player's shot fired %s takes 36 steps in ticks 1 to 60 after it appears",
+    "the Vermazer's shot fired %s takes 36 steps in ticks 1 to 60 after it appears",
     (_name, d) => {
       const states = run(arena(), [fire(d), ...quiet(60)]);
       const start = spawnFor(P, d);
@@ -399,21 +399,24 @@ describe("2.5 Bullets: 36 cells/s, 3 steps every 5 ticks", () => {
   );
 
   it.each(EIGHT)(
-    "a snipe's shot going %s takes 36 steps in ticks 1 to 60 after it appears",
+    "a Mazerat's shot going %s takes 36 steps in ticks 1 to 60 after it appears",
     (_name, d) => {
       const start = { x: 120, y: 120 };
-      const player = plus(start, [d[1], (0 - d[0]) as Axis], 20);
+      const vermazer = plus(start, [d[1], (0 - d[0]) as Axis], 20);
       const states = run(
-        arena({ player, snipeShots: [shot(start, d)] }),
+        arena({ vermazer, mazeratShots: [shot(start, d)] }),
         quiet(60),
       );
       let moves = 0;
       for (let t = 1; t <= 60; t++) {
-        const [a, b] = [states[t - 1].snipeShots[0], states[t].snipeShots[0]];
+        const [a, b] = [
+          states[t - 1].mazeratShots[0],
+          states[t].mazeratShots[0],
+        ];
         if (a.x !== b.x || a.y !== b.y) moves++;
       }
       expect(moves).toBe(36);
-      expect(states[60].snipeShots.map(look)).toEqual([
+      expect(states[60].mazeratShots.map(look)).toEqual([
         flying(wrapped(field, plus(start, d, 36)), d),
       ]);
     },
@@ -428,58 +431,64 @@ describe("2.5 Bullets: 36 cells/s, 3 steps every 5 ticks", () => {
 });
 
 describe("2.5 Bullets / 4.3: an entity that steps onto a shot between its steps is hit on the next tick", () => {
-  // A snipe's shot going up in column 120, from row 100. It steps up on ticks 1, 3, 5, ...:
-  // after tick 1 it covers rows 99 and 100, after tick 3 rows 98 and 99. The player, just left
+  // A Mazerat's shot going up in column 120, from row 100. It steps up on ticks 1, 3, 5, ...:
+  // after tick 1 it covers rows 99 and 100, after tick 3 rows 98 and 99. The Vermazer, just left
   // of its column, steps right onto it between two of its steps.
   const column = 120;
   const upShot = shot({ x: column, y: 100 }, UP);
 
-  it("the player steps onto it on tick 2 and is hit on tick 3, a tick the shot would step", () => {
-    const player = { x: column - PLAYER, y: 97 };
-    const states = run(arena({ player, snipeShots: [upShot] }), [
+  it("the Vermazer steps onto it on tick 2 and is hit on tick 3, a tick the shot would step", () => {
+    const vermazer = { x: column - VERMAZER, y: 97 };
+    const states = run(arena({ vermazer, mazeratShots: [upShot] }), [
       NO_INPUT,
       move(RIGHT),
       NO_INPUT,
     ]);
     const lives = states[0].lives;
-    // After tick 2: the player is on the shot, which has not moved since tick 1, and alive.
-    expect(states[2].snipeShots.map(look)).toEqual([
+    // After tick 2: the Vermazer is on the shot, which has not moved since tick 1, and alive.
+    expect(states[2].mazeratShots.map(look)).toEqual([
       flying({ x: column, y: 99 }, UP),
     ]);
-    expect(where(states[2].player)).toEqual({ x: column - PLAYER + 1, y: 97 });
+    expect(where(states[2].vermazer)).toEqual({
+      x: column - VERMAZER + 1,
+      y: 97,
+    });
     expect(states[2].lives).toBe(lives);
     expect(states[2].respawn).toBe(0);
     // Tick 3: hit where it stands, and gone.
     expect(states[3].lives).toBe(lives - 1);
     expect(states[3].respawn).toBeGreaterThan(0);
-    expect(states[3].snipeShots).toEqual([]);
+    expect(states[3].mazeratShots).toEqual([]);
   });
 
-  it("the player steps onto it on tick 3 and is hit on tick 4, a tick the shot does not step", () => {
-    const player = { x: column - PLAYER, y: 96 };
-    const states = run(arena({ player, snipeShots: [upShot] }), [
+  it("the Vermazer steps onto it on tick 3 and is hit on tick 4, a tick the shot does not step", () => {
+    const vermazer = { x: column - VERMAZER, y: 96 };
+    const states = run(arena({ vermazer, mazeratShots: [upShot] }), [
       NO_INPUT,
       NO_INPUT,
       move(RIGHT),
       NO_INPUT,
     ]);
     const lives = states[0].lives;
-    expect(states[3].snipeShots.map(look)).toEqual([
+    expect(states[3].mazeratShots.map(look)).toEqual([
       flying({ x: column, y: 98 }, UP),
     ]);
-    expect(where(states[3].player)).toEqual({ x: column - PLAYER + 1, y: 96 });
+    expect(where(states[3].vermazer)).toEqual({
+      x: column - VERMAZER + 1,
+      y: 96,
+    });
     expect(states[3].lives).toBe(lives);
     expect(states[3].respawn).toBe(0);
     expect(states[4].lives).toBe(lives - 1);
     expect(states[4].respawn).toBeGreaterThan(0);
-    expect(states[4].snipeShots).toEqual([]);
+    expect(states[4].mazeratShots).toEqual([]);
   });
 
-  // A snipe going right steps on ticks 1 and 11, kept on course, from S: its footprint is at
-  // columns S.x + 1 to S.x + 4 from tick 1, and S.x + 2 to S.x + 5 from tick 11. A player's
+  // A Mazerat going right steps on ticks 1 and 11, kept on course, from S: its footprint is at
+  // columns S.x + 1 to S.x + 4 from tick 1, and S.x + 2 to S.x + 5 from tick 11. A Vermazer's
   // shot going left along its rows is at columns S.x + 5 and S.x + 6 after tick 11, just right
-  // of the snipe before its step, so the snipe steps onto it. The player is far below, so the
-  // snipe draws only its keep chance.
+  // of the Mazerat before its step, so the Mazerat steps onto it. The Vermazer is far below, so the
+  // Mazerat draws only its keep chance.
   // - Put in at the start, the shot steps on ticks 1, 3, 5, 6, 8, 10 and 11 (onto S.x + 5),
   //   and tick 12 is not one of its steps.
   // - Put in after tick 9, it steps on tick 10 (onto S.x + 5), not on tick 11, and tick 12 is
@@ -492,11 +501,11 @@ describe("2.5 Bullets / 4.3: an entity that steps onto a shot between its steps 
     ["a tick the shot does not step", 0, S.x + 12],
     ["a tick the shot would step", 9, S.x + 6],
   ] as const)(
-    "a snipe steps onto a player's shot on tick 11 and is hit on tick 12, %s",
+    "a Mazerat steps onto a Vermazer's shot on tick 11 and is hit on tick 12, %s",
     (_name, before, x) => {
       let state = arena({
-        player: below,
-        snipes: [snipe(S, RIGHT)],
+        vermazer: below,
+        mazerats: [mazerat(S, RIGHT)],
         rng: rngIn(KEEPS, KEEPS),
       });
       const put = shot({ x, y: S.y }, LEFT);
@@ -504,26 +513,26 @@ describe("2.5 Bullets / 4.3: an entity that steps onto a shot between its steps 
         if (t === before + 1) state = { ...state, shots: [put] };
         state = step(state, NO_INPUT);
         if (t < 12) {
-          expect(state.snipes, `tick ${t}`).toHaveLength(1);
+          expect(state.mazerats, `tick ${t}`).toHaveLength(1);
           if (t > before) expect(state.shots, `tick ${t}`).toHaveLength(1);
         }
         if (t === 11) {
-          // The snipe stepped onto the shot and was not hit on this tick.
-          expect(where(state.snipes[0])).toEqual({ x: S.x + 2, y: S.y });
+          // The Mazerat stepped onto the shot and was not hit on this tick.
+          expect(where(state.mazerats[0])).toEqual({ x: S.x + 2, y: S.y });
           expect(state.shots.map(look)).toEqual([
             flying({ x: S.x + 5, y: S.y }, LEFT),
           ]);
         }
       }
-      // Tick 12: the snipe is hit and the shot is gone.
-      expect(state.snipes).toEqual([]);
+      // Tick 12: the Mazerat is hit and the shot is gone.
+      expect(state.mazerats).toEqual([]);
       expect(state.shots).toEqual([]);
     },
   );
 });
 
 describe("2.5 Bullets: a bounce happens on a step, and the steps keep the same cycle", () => {
-  // The player at P fires at G1 with 8 bounces. Each list is the shot's place after each tick
+  // The Vermazer at P fires at G1 with 8 bounces. Each list is the shot's place after each tick
   // from the tick it appears (tick 0), worked out by hand from 2.5.
   const DR = DOWN_RIGHT;
   const UR = UP_RIGHT;
@@ -603,7 +612,7 @@ describe("2.5 Bullets: a bounce happens on a step, and the steps keep the same c
 });
 
 describe("2.5 Bullets / 2.10 Sizes: a corner or corner gap takes two bounces on consecutive steps, ticks 1 and 3", () => {
-  // The player at P fires each diagonal at G1 with 8 bounces; the shot appears with its
+  // The Vermazer at P fires each diagonal at G1 with 8 bounces; the shot appears with its
   // footprint touching both walls. A corner's walls each run at least two cells past the
   // footprint; a corner gap is two wall cells that block both straight positions. Its place
   // after ticks 0 to 4 from the tick it appears, as an offset from where it appears, and its
@@ -690,14 +699,17 @@ describe("2.5 Bullets / 2.10 Sizes: a corner or corner gap takes two bounces on 
     it.each(CASES)(`fired %s into ${place}`, (name, d, after) => {
       const s = spawnFor(P, d);
       const maze = grid(240, 240, walls(s, d));
-      // The test's own check: the walls leave the player's footprint and the shot's start
+      // The test's own check: the walls leave the Vermazer's footprint and the shot's start
       // open.
       for (const w of walls(s, d)) {
-        const inPlayer =
-          w.x >= P.x && w.x < P.x + PLAYER && w.y >= P.y && w.y < P.y + PLAYER;
+        const inVermazer =
+          w.x >= P.x &&
+          w.x < P.x + VERMAZER &&
+          w.y >= P.y &&
+          w.y < P.y + VERMAZER;
         const inShot =
           w.x >= s.x && w.x < s.x + SHOT && w.y >= s.y && w.y < s.y + SHOT;
-        expect(inPlayer || inShot, name).toBe(false);
+        expect(inVermazer || inShot, name).toBe(false);
       }
       const begin = arena({ maze, skill: "G1", rng: mostBounces() });
       const states = run(begin, [fire(d), ...quiet(4)]);
@@ -728,21 +740,21 @@ describe("2.5 Bullets: the fire rate is unchanged", () => {
 
 describe("2.5 Bullets: diagonal shots of both kinds keep the cycle", () => {
   it.each(DIAGONALS)(
-    "a player's shot fired %s and a snipe's shot going the same way step on the same ticks",
+    "a Vermazer's shot fired %s and a Mazerat's shot going the same way step on the same ticks",
     (_name, d) => {
-      // Both appear on the same tick: the player fires on tick 1 and the snipe's shot is put
+      // Both appear on the same tick: the Vermazer fires on tick 1 and the Mazerat's shot is put
       // in after it.
       let state = step(arena(), fire(d));
-      const snipeStart = { x: 40, y: 40 };
-      state = { ...state, snipeShots: [shot(snipeStart, d)] };
-      const playerStart = where(state.shots[0]);
+      const mazeratStart = { x: 40, y: 40 };
+      state = { ...state, mazeratShots: [shot(mazeratStart, d)] };
+      const vermazerStart = where(state.shots[0]);
       for (let t = 1; t <= 15; t++) {
         state = step(state, NO_INPUT);
         expect(where(state.shots[0]), `tick ${t}`).toEqual(
-          wrapped(field, plus(playerStart, d, stepsBy(t))),
+          wrapped(field, plus(vermazerStart, d, stepsBy(t))),
         );
-        expect(where(state.snipeShots[0]), `tick ${t}`).toEqual(
-          wrapped(field, plus(snipeStart, d, stepsBy(t))),
+        expect(where(state.mazeratShots[0]), `tick ${t}`).toEqual(
+          wrapped(field, plus(mazeratStart, d, stepsBy(t))),
         );
       }
     },

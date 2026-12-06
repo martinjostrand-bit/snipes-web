@@ -12,19 +12,19 @@ import {
 // Spec 2.2, 2.3, 2.5, 2.6, 2.7, 6.2 and 9.1 WP 12: the win condition, the scoring table, the
 // level bonus and the lives per digit.
 //
-// - `state.score` is the player's score: a whole number, 0 in a new game, that never goes down.
-//   It goes up by the 2.7 points, the same at every skill level, for each hive (100) and snipe
-//   (10) destroyed on a tick on which at least one of the player's shots hit it, even if a
-//   snipe's shot made the final hit (a hive's 20th hit, 2.3). One destroyed hive or snipe gives
-//   its points once, however many shots hit it on that tick. Hits that do not destroy, a hive
-//   or snipe destroyed only by snipes' shots (2.5), a hive whose earlier hits were the player's
-//   but whose final tick was only a snipe's shot, the player's death and shots into walls give
+// - `state.score` is the Vermazer's score: a whole number, 0 in a new game, that never goes down.
+//   It goes up by the 2.7 points, the same at every skill level, for each nest (100) and Mazerat
+//   (10) destroyed on a tick on which at least one of the Vermazer's shots hit it, even if a
+//   Mazerat's shot made the final hit (a nest's 20th hit, 2.3). One destroyed nest or Mazerat gives
+//   its points once, however many shots hit it on that tick. Hits that do not destroy, a nest
+//   or Mazerat destroyed only by Mazerats' shots (2.5), a nest whose earlier hits were the Vermazer's
+//   but whose final tick was only a Mazerat's shot, the Vermazer's death and shots into walls give
 //   nothing. Ghosts come with WP 15.
-// - `state.cleared` is true at the end of the first tick on which no hive and no snipe is left,
-//   whoever's shot removed the last one, also with shots (the player's or a snipe's) still in
-//   flight or the player out of play (2.7, 6.2), and from then on. It is false while any hive
-//   or snipe is left. A new game has hives, so it is not cleared. 2.7 leaves open the case of a
-//   player with no lives left on the clearing tick (WP 13); no test here clears a level then.
+// - `state.cleared` is true at the end of the first tick on which no nest and no Mazerat is left,
+//   whoever's shot removed the last one, also with shots (the Vermazer's or a Mazerat's) still in
+//   flight or the Vermazer out of play (2.7, 6.2), and from then on. It is false while any nest
+//   or Mazerat is left. A new game has nests, so it is not cleared. 2.7 leaves open the case of a
+//   Vermazer with no lives left on the clearing tick (WP 13); no test here clears a level then.
 // - `levelBonus(lives, ticks)` in `src/core/score.ts` is the level bonus B(L, T) of 2.7, for L
 //   lives (1 or more here) and T ticks: a whole number, at least 0. It never falls when L rises
 //   or T falls; it is strictly higher for each extra life; and it is strictly higher for a clear
@@ -40,14 +40,14 @@ import {
 // What follows a cleared level (the next level and its screen) is WP 13's, so the tests only
 // check that the level stays cleared and the bonus is not given again while the game is
 // stepped on. The games are built from a new game, as in the WP 09 to 11 tests, so the level's
-// first `step` is its tick 1. Snipes are copies of one that has just appeared, so a copy takes
-// its first step on the next tick (2.4); shots move before the snipes step (4.3), so a shot next
-// to a snipe kills it on the first tick wherever that snipe was going.
+// first `step` is its tick 1. Mazerats are copies of one that has just appeared, so a copy takes
+// its first step on the next tick (2.4); shots move before the Mazerats step (4.3), so a shot next
+// to a Mazerat kills it on the first tick wherever that Mazerat was going.
 
 type Axis = InputState["moveX"];
 type Dir = readonly [dx: Axis, dy: Axis];
-type Hive = GameState["hives"][number];
-type Snipe = GameState["snipes"][number];
+type Nest = GameState["nests"][number];
+type Mazerat = GameState["mazerats"][number];
 type Shot = GameState["shots"][number];
 
 interface Box {
@@ -57,15 +57,15 @@ interface Box {
   readonly height: number;
 }
 
-const PLAYER = 4; // the player's footprint is PLAYER x PLAYER cells (2.10)
+const VERMAZER = 4; // the Vermazer's footprint is VERMAZER x VERMAZER cells (2.10)
 const SHOT = 2; // a shot's footprint is SHOT x SHOT cells (2.10)
-const HIVE = 4; // a hive's footprint is HIVE x HIVE cells (2.10)
-const SNIPE_W = 4; // a snipe's footprint is SNIPE_W x SNIPE_H cells (2.10)
-const SNIPE_H = 2;
-const HITS = 20; // the 20th hit destroys a hive (2.3)
-const HIVE_POINTS = 100; // 2.7
-const SNIPE_POINTS = 10; // 2.7
-const FIRE_TICKS = 13; // ticks from one player's shot to the next (2.5)
+const NEST = 4; // a nest's footprint is NEST x NEST cells (2.10)
+const MAZERAT_W = 4; // a Mazerat's footprint is MAZERAT_W x MAZERAT_H cells (2.10)
+const MAZERAT_H = 2;
+const HITS = 20; // the 20th hit destroys a nest (2.3)
+const NEST_POINTS = 100; // 2.7
+const MAZERAT_POINTS = 10; // 2.7
+const FIRE_TICKS = 13; // ticks from one Vermazer's shot to the next (2.5)
 const SECOND = 60; // ticks in a second (4.3)
 const MINUTE = 60 * SECOND;
 const PATIENCE = 10 * MINUTE; // the longest a test waits for a spawn
@@ -105,13 +105,13 @@ const room = createGrid(64, 48, ({ x, y }) =>
   x === 0 || y === 0 ? "wall" : "open",
 );
 
-// The places in the room. The player is far from the hives and snipes, and a snipe at S or
+// The places in the room. The Vermazer is far from the nests and Mazerats, and a Mazerat at S or
 // S2 is never lined up with it (2.4), so it does not fire at it.
 const P = { x: 4, y: 4 };
-const H = { x: 40, y: 30 }; // a hive: columns 40 to 43, rows 30 to 33
-const H2 = { x: 50, y: 10 }; // another hive, out of every shot's way
-const S = { x: 20, y: 30 }; // a snipe: columns 20 to 23, rows 30 and 31
-const S2 = { x: 20, y: 40 }; // another snipe, rows 40 and 41
+const H = { x: 40, y: 30 }; // a nest: columns 40 to 43, rows 30 to 33
+const H2 = { x: 50, y: 10 }; // another nest, out of every shot's way
+const S = { x: 20, y: 30 }; // a Mazerat: columns 20 to 23, rows 30 and 31
+const S2 = { x: 20, y: 40 }; // another Mazerat, rows 40 and 41
 
 // Shots that enter a footprint on their first move: from the left (going right) or from the
 // right (going left).
@@ -119,40 +119,40 @@ function fromLeft(target: Point): Point {
   return { x: target.x - SHOT, y: target.y };
 }
 
-function fromRightOfHive(hive: Point): Point {
-  return { x: hive.x + HIVE, y: hive.y + 1 };
+function fromRightOfNest(nest: Point): Point {
+  return { x: nest.x + NEST, y: nest.y + 1 };
 }
 
-function fromRightOfSnipe(s: Point): Point {
-  return { x: s.x + SNIPE_W, y: s.y };
+function fromRightOfMazerat(s: Point): Point {
+  return { x: s.x + MAZERAT_W, y: s.y };
 }
 
-let template: Snipe | undefined;
+let template: Mazerat | undefined;
 
-// A snipe that has just appeared, spawned by a lone hive in the room.
-function newSnipe(): Snipe {
+// A Mazerat that has just appeared, spawned by a lone nest in the room.
+function newMazerat(): Mazerat {
   if (template !== undefined) return template;
   const game = createGame(1, "A9");
   let state: GameState = {
     ...game,
     maze: room,
-    player: { ...game.player, ...P },
-    hives: [{ ...game.hives[0], x: 40, y: 30, hits: 0 }],
-    snipes: [],
+    vermazer: { ...game.vermazer, ...P },
+    nests: [{ ...game.nests[0], x: 40, y: 30, hits: 0 }],
+    mazerats: [],
     shots: [],
-    snipeShots: [],
+    mazeratShots: [],
   };
-  for (let t = 0; t < PATIENCE && state.snipes.length === 0; t++) {
+  for (let t = 0; t < PATIENCE && state.mazerats.length === 0; t++) {
     state = step(state, NO_INPUT);
   }
-  if (state.snipes.length === 0) throw new Error("No snipe appeared");
-  template = state.snipes[0];
+  if (state.mazerats.length === 0) throw new Error("No Mazerat appeared");
+  template = state.mazerats[0];
   return template;
 }
 
-// A snipe at `p`, that takes its first step on the next tick.
-function snipe(p: Point, [dx, dy]: Dir = RIGHT): Snipe {
-  return { ...newSnipe(), x: p.x, y: p.y, dx, dy, turn: 1 };
+// A Mazerat at `p`, that takes its first step on the next tick.
+function mazerat(p: Point, [dx, dy]: Dir = RIGHT): Mazerat {
+  return { ...newMazerat(), x: p.x, y: p.y, dx, dy, turn: 1 };
 }
 
 function shot(p: Point, [dx, dy]: Dir): Shot {
@@ -161,34 +161,34 @@ function shot(p: Point, [dx, dy]: Dir): Shot {
 
 interface Setup {
   readonly maze?: Grid;
-  readonly player?: Point;
-  readonly hives?: readonly (Point & { readonly hits?: number })[];
-  readonly snipes?: readonly Snipe[];
+  readonly vermazer?: Point;
+  readonly nests?: readonly (Point & { readonly hits?: number })[];
+  readonly mazerats?: readonly Mazerat[];
   readonly shots?: readonly Shot[];
-  readonly snipeShots?: readonly Shot[];
+  readonly mazeratShots?: readonly Shot[];
   readonly lives?: number;
   readonly skill?: string;
 }
 
 // A new game at `skill` (A1 if not given) in `maze` (the room if not given) with only what the
-// setup names. Hives are copies of a new game's hive. Nothing has been stepped yet, so the time
+// setup names. Nests are copies of a new game's nest. Nothing has been stepped yet, so the time
 // taken starts from 0, and so does the score.
 function arena(setup: Setup): GameState {
   const game = createGame(1, setup.skill ?? "A1");
-  const hive: Hive = game.hives[0];
+  const nest: Nest = game.nests[0];
   return {
     ...game,
     maze: setup.maze ?? room,
-    player: { ...game.player, ...(setup.player ?? P) },
-    hives: (setup.hives ?? []).map((h) => ({
-      ...hive,
+    vermazer: { ...game.vermazer, ...(setup.vermazer ?? P) },
+    nests: (setup.nests ?? []).map((h) => ({
+      ...nest,
       x: h.x,
       y: h.y,
       hits: h.hits ?? 0,
     })),
-    snipes: setup.snipes ?? [],
+    mazerats: setup.mazerats ?? [],
     shots: setup.shots ?? [],
-    snipeShots: setup.snipeShots ?? [],
+    mazeratShots: setup.mazeratShots ?? [],
     lives: setup.lives ?? game.lives,
   };
 }
@@ -199,10 +199,10 @@ function run(state: GameState, ticks: number, input = NO_INPUT): GameState {
   return current;
 }
 
-// Steps, then takes away the snipes and their shots, before they first move, so that a hive
-// can wait for a while, or the player fire, with nothing else happening.
+// Steps, then takes away the Mazerats and their shots, before they first move, so that a nest
+// can wait for a while, or the Vermazer fire, with nothing else happening.
 function alone(state: GameState, input: InputState): GameState {
-  return { ...step(state, input), snipes: [], snipeShots: [] };
+  return { ...step(state, input), mazerats: [], mazeratShots: [] };
 }
 
 function quiet(state: GameState): GameState {
@@ -234,7 +234,7 @@ describe("2.7 Levels and scoring: a new game", () => {
     expect(state.cleared).toBe(false);
   });
 
-  it("is not cleared after a minute of standing still among the hives", () => {
+  it("is not cleared after a minute of standing still among the nests", () => {
     let state = createGame(3, "A1");
     for (let tick = 1; tick <= MINUTE; tick++) {
       state = step(state, NO_INPUT);
@@ -245,84 +245,84 @@ describe("2.7 Levels and scoring: a new game", () => {
 });
 
 describe("2.7 Levels and scoring: points per event", () => {
-  it("gives 100 when the player's shot destroys a hive with its 20th hit", () => {
+  it("gives 100 when the Vermazer's shot destroys a nest with its 20th hit", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }, H2],
+      nests: [{ ...H, hits: HITS - 1 }, H2],
       shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives.map((h) => ({ x: h.x, y: h.y }))).toEqual([H2]);
-    expect(after.score).toBe(HIVE_POINTS);
+    expect(after.nests.map((h) => ({ x: h.x, y: h.y }))).toEqual([H2]);
+    expect(after.score).toBe(NEST_POINTS);
   });
 
   it.each(Array.from({ length: HITS - 1 }, (_, k) => k))(
-    "gives nothing for a hit on a hive that has taken %d hits, which it survives",
+    "gives nothing for a hit on a nest that has taken %d hits, which it survives",
     (k) => {
       const state = arena({
-        hives: [{ ...H, hits: k }],
+        nests: [{ ...H, hits: k }],
         shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
       });
       const after = step(state, NO_INPUT);
-      expect(after.hives).toHaveLength(1);
-      expect(after.hives[0].hits).toBe(k + 1);
+      expect(after.nests).toHaveLength(1);
+      expect(after.nests[0].hits).toBe(k + 1);
       expect(after.score).toBe(0);
     },
   );
 
-  it("gives 100 once when two of the player's shots enter a hive with 19 hits on one tick", () => {
+  it("gives 100 once when two of the Vermazer's shots enter a nest with 19 hits on one tick", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }, H2],
+      nests: [{ ...H, hits: HITS - 1 }, H2],
       shots: [
         shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT),
-        shot(fromRightOfHive(H), LEFT),
+        shot(fromRightOfNest(H), LEFT),
       ],
     });
     const after = step(state, NO_INPUT);
     expect(after.shots).toEqual([]);
-    expect(after.hives).toHaveLength(1);
-    expect(after.score).toBe(HIVE_POINTS);
+    expect(after.nests).toHaveLength(1);
+    expect(after.score).toBe(NEST_POINTS);
   });
 
-  it("gives 100 for each hive destroyed, adding up over the game", () => {
+  it("gives 100 for each nest destroyed, adding up over the game", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }, { ...H2, hits: HITS - 1 }, S2],
+      nests: [{ ...H, hits: HITS - 1 }, { ...H2, hits: HITS - 1 }, S2],
       shots: [
         shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT),
         shot(fromLeft({ x: H2.x, y: H2.y }), RIGHT),
       ],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toHaveLength(1);
-    expect(after.score).toBe(2 * HIVE_POINTS);
+    expect(after.nests).toHaveLength(1);
+    expect(after.score).toBe(2 * NEST_POINTS);
   });
 
-  it("gives 10 when the player's shot kills a snipe", () => {
+  it("gives 10 when the Vermazer's shot kills a Mazerat", () => {
     const state = arena({
-      hives: [H2],
-      snipes: [snipe(S)],
+      nests: [H2],
+      mazerats: [mazerat(S)],
       shots: [shot(fromLeft(S), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
-    expect(after.score).toBe(SNIPE_POINTS);
+    expect(after.mazerats).toEqual([]);
+    expect(after.score).toBe(MAZERAT_POINTS);
   });
 
-  it("gives 10 for each snipe killed on one tick", () => {
+  it("gives 10 for each Mazerat killed on one tick", () => {
     const state = arena({
-      hives: [H2],
-      snipes: [snipe(S), snipe(S2)],
+      nests: [H2],
+      mazerats: [mazerat(S), mazerat(S2)],
       shots: [shot(fromLeft(S), RIGHT), shot(fromLeft(S2), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
-    expect(after.score).toBe(2 * SNIPE_POINTS);
+    expect(after.mazerats).toEqual([]);
+    expect(after.score).toBe(2 * MAZERAT_POINTS);
   });
 
-  it("gives 110 for a hive and a snipe on one tick, keeping the score already made", () => {
+  it("gives 110 for a nest and a Mazerat on one tick, keeping the score already made", () => {
     const state = {
       ...arena({
-        hives: [{ ...H, hits: HITS - 1 }, H2],
-        snipes: [snipe(S)],
+        nests: [{ ...H, hits: HITS - 1 }, H2],
+        mazerats: [mazerat(S)],
         shots: [
           shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT),
           shot(fromLeft(S), RIGHT),
@@ -331,35 +331,35 @@ describe("2.7 Levels and scoring: points per event", () => {
       score: 1230,
     };
     const after = step(state, NO_INPUT);
-    expect(after.hives).toHaveLength(1);
-    expect(after.snipes).toEqual([]);
-    expect(after.score).toBe(1230 + HIVE_POINTS + SNIPE_POINTS);
+    expect(after.nests).toHaveLength(1);
+    expect(after.mazerats).toEqual([]);
+    expect(after.score).toBe(1230 + NEST_POINTS + MAZERAT_POINTS);
   });
 
-  it("gives 100 for a hive destroyed by shots the player fires, through the keys", () => {
-    // The player fires right; the shot appears just right of its footprint over its middle two
-    // rows (2.10) and enters the hive, 2 cells further on, on its first move.
+  it("gives 100 for a nest destroyed by shots the Vermazer fires, through the keys", () => {
+    // The Vermazer fires right; the shot appears just right of its footprint over its middle two
+    // rows (2.10) and enters the nest, 2 cells further on, on its first move.
     const centre = { x: 30, y: 22 };
-    const hive = { x: centre.x + PLAYER + SHOT, y: centre.y + 1 };
+    const nest = { x: centre.x + VERMAZER + SHOT, y: centre.y + 1 };
     let state = arena({
-      player: centre,
-      hives: [{ ...hive, hits: HITS - 2 }, H2],
+      vermazer: centre,
+      nests: [{ ...nest, hits: HITS - 2 }, H2],
     });
     const scores: number[] = [];
     for (let tick = 0; tick < 2 * FIRE_TICKS; tick++) {
       state = alone(state, hold(1, 0));
       scores.push(state.score);
     }
-    expect(state.hives).toHaveLength(1);
+    expect(state.nests).toHaveLength(1);
     // The 19th hit gave nothing; the 20th, from the second shot, gave 100.
     expect(scores.slice(0, FIRE_TICKS)).toEqual(
       new Array<number>(FIRE_TICKS).fill(0),
     );
-    expect(state.score).toBe(HIVE_POINTS);
+    expect(state.score).toBe(NEST_POINTS);
   });
 
   it("gives nothing for shots that only hit walls", () => {
-    let state = arena({ hives: [H] });
+    let state = arena({ nests: [H] });
     for (const [fx, fy] of [
       [-1, 0],
       [0, -1],
@@ -373,14 +373,14 @@ describe("2.7 Levels and scoring: points per event", () => {
     expect(state.score).toBe(0);
   });
 
-  it("takes nothing away when the player dies", () => {
-    // A snipe's shot that enters the player's footprint on its first move kills it (2.2).
+  it("takes nothing away when the Vermazer dies", () => {
+    // A Mazerat's shot that enters the Vermazer's footprint on its first move kills it (2.2).
     const centre = { x: 30, y: 22 };
     const state = {
       ...arena({
-        player: centre,
-        hives: [H2],
-        snipeShots: [shot({ x: centre.x - SHOT, y: centre.y + 1 }, RIGHT)],
+        vermazer: centre,
+        nests: [H2],
+        mazeratShots: [shot({ x: centre.x - SHOT, y: centre.y + 1 }, RIGHT)],
       }),
       score: 470,
     };
@@ -393,206 +393,206 @@ describe("2.7 Levels and scoring: points per event", () => {
   });
 });
 
-describe("2.5 Bullets / 2.7 Levels and scoring: snipe shots give no points", () => {
-  it("gives nothing when a snipe's shot destroys a hive", () => {
+describe("2.5 Bullets / 2.7 Levels and scoring: Mazerat shots give no points", () => {
+  it("gives nothing when a Mazerat's shot destroys a nest", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }, H2],
-      snipeShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
+      nests: [{ ...H, hits: HITS - 1 }, H2],
+      mazeratShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toHaveLength(1);
+    expect(after.nests).toHaveLength(1);
     expect(after.score).toBe(0);
   });
 
-  it("gives nothing for a snipe's shot that hits a hive it does not destroy", () => {
+  it("gives nothing for a Mazerat's shot that hits a nest it does not destroy", () => {
     const state = arena({
-      hives: [H],
-      snipeShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
+      nests: [H],
+      mazeratShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives[0].hits).toBe(1);
+    expect(after.nests[0].hits).toBe(1);
     expect(after.score).toBe(0);
   });
 
-  it("gives nothing when a snipe's shot kills a snipe", () => {
+  it("gives nothing when a Mazerat's shot kills a Mazerat", () => {
     const state = arena({
-      hives: [H2],
-      snipes: [snipe(S)],
-      snipeShots: [shot(fromLeft(S), RIGHT)],
+      nests: [H2],
+      mazerats: [mazerat(S)],
+      mazeratShots: [shot(fromLeft(S), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.score).toBe(0);
   });
 
-  it("gives the player's points but not the snipe's on the same tick", () => {
-    // The player's shot kills one snipe and a snipe's shot the other; the player's shot
-    // destroys one hive and a snipe's shot the other.
+  it("gives the Vermazer's points but not the Mazerat's on the same tick", () => {
+    // The Vermazer's shot kills one Mazerat and a Mazerat's shot the other; the Vermazer's shot
+    // destroys one nest and a Mazerat's shot the other.
     const state = arena({
-      hives: [
+      nests: [
         { ...H, hits: HITS - 1 },
         { ...H2, hits: HITS - 1 },
         { x: 50, y: 40 },
       ],
-      snipes: [snipe(S), snipe(S2)],
+      mazerats: [mazerat(S), mazerat(S2)],
       shots: [
         shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT),
         shot(fromLeft(S2), RIGHT),
       ],
-      snipeShots: [
+      mazeratShots: [
         shot(fromLeft({ x: H2.x, y: H2.y }), RIGHT),
         shot(fromLeft(S), RIGHT),
       ],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toHaveLength(1);
-    expect(after.snipes).toEqual([]);
-    expect(after.score).toBe(HIVE_POINTS + SNIPE_POINTS);
+    expect(after.nests).toHaveLength(1);
+    expect(after.mazerats).toEqual([]);
+    expect(after.score).toBe(NEST_POINTS + MAZERAT_POINTS);
   });
 
-  it("gives nothing when two snipes' shots destroy a hive on one tick", () => {
+  it("gives nothing when two Mazerats' shots destroy a nest on one tick", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 2 }, H2],
-      snipeShots: [
+      nests: [{ ...H, hits: HITS - 2 }, H2],
+      mazeratShots: [
         shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT),
-        shot(fromRightOfHive(H), LEFT),
+        shot(fromRightOfNest(H), LEFT),
       ],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toHaveLength(1);
+    expect(after.nests).toHaveLength(1);
     expect(after.score).toBe(0);
   });
 
-  it("gives nothing when the player's hit was on an earlier tick than a snipe's final one", () => {
-    // The player's shot gives the hive its 19th hit; on the next tick a snipe's shot gives it
-    // the 20th, with no player's shot hitting it on that tick.
+  it("gives nothing when the Vermazer's hit was on an earlier tick than a Mazerat's final one", () => {
+    // The Vermazer's shot gives the nest its 19th hit; on the next tick a Mazerat's shot gives it
+    // the 20th, with no Vermazer's shot hitting it on that tick.
     let state = arena({
-      hives: [{ ...H, hits: HITS - 2 }, H2],
+      nests: [{ ...H, hits: HITS - 2 }, H2],
       shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     state = step(state, NO_INPUT);
-    expect(state.hives[0]).toMatchObject({ ...H, hits: HITS - 1 });
+    expect(state.nests[0]).toMatchObject({ ...H, hits: HITS - 1 });
     expect(state.score).toBe(0);
     state = {
       ...state,
-      snipeShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
+      mazeratShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     };
     state = step(state, NO_INPUT);
-    expect(state.hives).toHaveLength(1);
+    expect(state.nests).toHaveLength(1);
     expect(state.score).toBe(0);
   });
 });
 
-describe("2.7 Levels and scoring: who scores when a player's shot and a snipe's shot hit on one tick", () => {
-  // The player's shot enters from one side and a snipe's shot from the other, on the same move.
-  it("gives 100 for a hive with 18 hits that takes one of each", () => {
+describe("2.7 Levels and scoring: who scores when a Vermazer's shot and a Mazerat's shot hit on one tick", () => {
+  // The Vermazer's shot enters from one side and a Mazerat's shot from the other, on the same move.
+  it("gives 100 for a nest with 18 hits that takes one of each", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 2 }, H2],
+      nests: [{ ...H, hits: HITS - 2 }, H2],
       shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
-      snipeShots: [shot(fromRightOfHive(H), LEFT)],
+      mazeratShots: [shot(fromRightOfNest(H), LEFT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives.map((h) => ({ x: h.x, y: h.y }))).toEqual([H2]);
+    expect(after.nests.map((h) => ({ x: h.x, y: h.y }))).toEqual([H2]);
     expect(after.shots).toEqual([]);
-    expect(after.snipeShots).toEqual([]);
-    expect(after.score).toBe(HIVE_POINTS);
+    expect(after.mazeratShots).toEqual([]);
+    expect(after.score).toBe(NEST_POINTS);
   });
 
-  it("gives 100 for a hive with 18 hits that takes one of each, the snipe's from the left", () => {
+  it("gives 100 for a nest with 18 hits that takes one of each, the Mazerat's from the left", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 2 }, H2],
-      shots: [shot(fromRightOfHive(H), LEFT)],
-      snipeShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
+      nests: [{ ...H, hits: HITS - 2 }, H2],
+      shots: [shot(fromRightOfNest(H), LEFT)],
+      mazeratShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toHaveLength(1);
-    expect(after.score).toBe(HIVE_POINTS);
+    expect(after.nests).toHaveLength(1);
+    expect(after.score).toBe(NEST_POINTS);
   });
 
-  it("gives 100 once for a hive with 19 hits that takes one of each", () => {
+  it("gives 100 once for a nest with 19 hits that takes one of each", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }, H2],
+      nests: [{ ...H, hits: HITS - 1 }, H2],
       shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
-      snipeShots: [shot(fromRightOfHive(H), LEFT)],
+      mazeratShots: [shot(fromRightOfNest(H), LEFT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toHaveLength(1);
-    expect(after.score).toBe(HIVE_POINTS);
+    expect(after.nests).toHaveLength(1);
+    expect(after.score).toBe(NEST_POINTS);
   });
 
-  it("gives 100 once for a hive with 18 hits that takes two of the player's and one snipe's", () => {
+  it("gives 100 once for a nest with 18 hits that takes two of the Vermazer's and one Mazerat's", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 2 }, H2],
+      nests: [{ ...H, hits: HITS - 2 }, H2],
       shots: [
         shot(fromLeft({ x: H.x, y: H.y }), RIGHT),
         shot(fromLeft({ x: H.x, y: H.y + 2 }), RIGHT),
       ],
-      snipeShots: [shot(fromRightOfHive(H), LEFT)],
+      mazeratShots: [shot(fromRightOfNest(H), LEFT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toHaveLength(1);
-    expect(after.score).toBe(HIVE_POINTS);
+    expect(after.nests).toHaveLength(1);
+    expect(after.score).toBe(NEST_POINTS);
   });
 
-  it("gives 10 once for a snipe that both shots hit", () => {
+  it("gives 10 once for a Mazerat that both shots hit", () => {
     const state = arena({
-      hives: [H2],
-      snipes: [snipe(S)],
+      nests: [H2],
+      mazerats: [mazerat(S)],
       shots: [shot(fromLeft(S), RIGHT)],
-      snipeShots: [shot(fromRightOfSnipe(S), LEFT)],
+      mazeratShots: [shot(fromRightOfMazerat(S), LEFT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.shots).toEqual([]);
-    expect(after.snipeShots).toEqual([]);
-    expect(after.score).toBe(SNIPE_POINTS);
+    expect(after.mazeratShots).toEqual([]);
+    expect(after.score).toBe(MAZERAT_POINTS);
   });
 
-  it("gives 10 once for a snipe that both shots hit, the snipe's from the left", () => {
+  it("gives 10 once for a Mazerat that both shots hit, the Mazerat's from the left", () => {
     const state = arena({
-      hives: [H2],
-      snipes: [snipe(S)],
-      shots: [shot(fromRightOfSnipe(S), LEFT)],
-      snipeShots: [shot(fromLeft(S), RIGHT)],
+      nests: [H2],
+      mazerats: [mazerat(S)],
+      shots: [shot(fromRightOfMazerat(S), LEFT)],
+      mazeratShots: [shot(fromLeft(S), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
-    expect(after.score).toBe(SNIPE_POINTS);
+    expect(after.mazerats).toEqual([]);
+    expect(after.score).toBe(MAZERAT_POINTS);
   });
 
   it("adds the bonus when such a hit clears the level", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 2 }],
-      snipes: [snipe(S)],
+      nests: [{ ...H, hits: HITS - 2 }],
+      mazerats: [mazerat(S)],
       shots: [
         shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT),
         shot(fromLeft(S), RIGHT),
       ],
-      snipeShots: [
-        shot(fromRightOfHive(H), LEFT),
-        shot(fromRightOfSnipe(S), LEFT),
+      mazeratShots: [
+        shot(fromRightOfNest(H), LEFT),
+        shot(fromRightOfMazerat(S), LEFT),
       ],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toEqual([]);
-    expect(after.snipes).toEqual([]);
+    expect(after.nests).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.cleared).toBe(true);
     expect(after.score).toBe(
-      HIVE_POINTS + SNIPE_POINTS + levelBonus(after.lives, 1),
+      NEST_POINTS + MAZERAT_POINTS + levelBonus(after.lives, 1),
     );
   });
 });
 
 describe("2.7 Levels and scoring: points and bonus the same for every letter and digit", () => {
-  // Each skill level gets the same scene: on the first tick the player's shots destroy a hive
-  // with 19 hits and kill a snipe. With a second hive the level goes on; without, it is cleared.
+  // Each skill level gets the same scene: on the first tick the Vermazer's shots destroy a nest
+  // with 19 hits and kill a Mazerat. With a second nest the level goes on; without, it is cleared.
 
   function scene(skill: string, last: boolean, lives?: number): GameState {
     return arena({
       skill,
       lives,
-      hives: last ? [{ ...H, hits: HITS - 1 }] : [{ ...H, hits: HITS - 1 }, H2],
-      snipes: [snipe(S)],
+      nests: last ? [{ ...H, hits: HITS - 1 }] : [{ ...H, hits: HITS - 1 }, H2],
+      mazerats: [mazerat(S)],
       shots: [
         shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT),
         shot(fromLeft(S), RIGHT),
@@ -602,13 +602,13 @@ describe("2.7 Levels and scoring: points and bonus the same for every letter and
 
   // Each digit is its own test, every letter in it, so that no test runs long.
   it.each(DIGITS)(
-    "gives 110 for a hive and a snipe at every letter, digit %d",
+    "gives 110 for a nest and a Mazerat at every letter, digit %d",
     (digit) => {
       for (const letter of LETTERS) {
         const skill = `${letter}${digit}`;
         const after = step(scene(skill, false), NO_INPUT);
         expect(after.cleared, skill).toBe(false);
-        expect(after.score, skill).toBe(HIVE_POINTS + SNIPE_POINTS);
+        expect(after.score, skill).toBe(NEST_POINTS + MAZERAT_POINTS);
       }
     },
     SLOW,
@@ -623,7 +623,7 @@ describe("2.7 Levels and scoring: points and bonus the same for every letter and
         expect(after.cleared, skill).toBe(true);
         expect(after.lives, skill).toBe(3);
         expect(after.score, skill).toBe(
-          HIVE_POINTS + SNIPE_POINTS + levelBonus(3, 1),
+          NEST_POINTS + MAZERAT_POINTS + levelBonus(3, 1),
         );
       }
     },
@@ -640,7 +640,7 @@ describe("2.7 Levels and scoring: points and bonus the same for every letter and
         expect(after.cleared, skill).toBe(true);
         expect(after.lives, skill).toBe(lives);
         expect(after.score, skill).toBe(
-          HIVE_POINTS + SNIPE_POINTS + levelBonus(lives, 1),
+          NEST_POINTS + MAZERAT_POINTS + levelBonus(lives, 1),
         );
       }
     },
@@ -648,167 +648,167 @@ describe("2.7 Levels and scoring: points and bonus the same for every letter and
   );
 });
 
-describe("2.7 Levels and scoring: cleared exactly when no hive and no snipe is left (6.2)", () => {
-  it("is not cleared while a hive is left, with no snipes", () => {
-    let state = arena({ hives: [H] });
+describe("2.7 Levels and scoring: cleared exactly when no nest and no Mazerat is left (6.2)", () => {
+  it("is not cleared while a nest is left, with no Mazerats", () => {
+    let state = arena({ nests: [H] });
     for (let tick = 1; tick <= SECOND; tick++) {
       state = quiet(state);
       expect(state.cleared, `tick ${tick}`).toBe(false);
     }
   });
 
-  it("is not cleared while a snipe is left, with no hives", () => {
-    let state = arena({ snipes: [snipe(S)] });
+  it("is not cleared while a Mazerat is left, with no nests", () => {
+    let state = arena({ mazerats: [mazerat(S)] });
     for (let tick = 1; tick <= SECOND; tick++) {
       state = step(state, NO_INPUT);
-      expect(state.snipes, `tick ${tick}`).toHaveLength(1);
+      expect(state.mazerats, `tick ${tick}`).toHaveLength(1);
       expect(state.cleared, `tick ${tick}`).toBe(false);
     }
     expect(state.score).toBe(0);
   });
 
-  it("is not cleared when one of two hives is destroyed", () => {
+  it("is not cleared when one of two nests is destroyed", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }, H2],
+      nests: [{ ...H, hits: HITS - 1 }, H2],
       shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toHaveLength(1);
+    expect(after.nests).toHaveLength(1);
     expect(after.cleared).toBe(false);
   });
 
-  it("is not cleared when the last hive is destroyed while a snipe is left, and gives no bonus", () => {
+  it("is not cleared when the last nest is destroyed while a Mazerat is left, and gives no bonus", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }],
-      snipes: [snipe(S)],
+      nests: [{ ...H, hits: HITS - 1 }],
+      mazerats: [mazerat(S)],
       shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     let after = step(state, NO_INPUT);
-    expect(after.hives).toEqual([]);
-    expect(after.snipes).toHaveLength(1);
+    expect(after.nests).toEqual([]);
+    expect(after.mazerats).toHaveLength(1);
     expect(after.cleared).toBe(false);
-    expect(after.score).toBe(HIVE_POINTS);
-    // No hive is left to spawn, and the snipe is still there a while later.
+    expect(after.score).toBe(NEST_POINTS);
+    // No nest is left to spawn, and the Mazerat is still there a while later.
     for (let tick = 2; tick <= 20; tick++) {
       after = step(after, NO_INPUT);
-      expect(after.snipes, `tick ${tick}`).toHaveLength(1);
+      expect(after.mazerats, `tick ${tick}`).toHaveLength(1);
       expect(after.cleared, `tick ${tick}`).toBe(false);
     }
-    expect(after.score).toBe(HIVE_POINTS);
+    expect(after.score).toBe(NEST_POINTS);
   });
 
-  it("is not cleared when one of two snipes is killed", () => {
+  it("is not cleared when one of two Mazerats is killed", () => {
     const state = arena({
-      snipes: [snipe(S), snipe(S2)],
+      mazerats: [mazerat(S), mazerat(S2)],
       shots: [shot(fromLeft(S), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toHaveLength(1);
+    expect(after.mazerats).toHaveLength(1);
     expect(after.cleared).toBe(false);
-    expect(after.score).toBe(SNIPE_POINTS);
+    expect(after.score).toBe(MAZERAT_POINTS);
   });
 
-  it("is cleared on the tick the player's shot destroys the last hive, with no snipes", () => {
+  it("is cleared on the tick the Vermazer's shot destroys the last nest, with no Mazerats", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }],
+      nests: [{ ...H, hits: HITS - 1 }],
       shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toEqual([]);
-    expect(after.snipes).toEqual([]);
+    expect(after.nests).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.cleared).toBe(true);
   });
 
-  it("is cleared on the tick the player's shot kills the last snipe, with no hives", () => {
+  it("is cleared on the tick the Vermazer's shot kills the last Mazerat, with no nests", () => {
     const state = arena({
-      snipes: [snipe(S)],
+      mazerats: [mazerat(S)],
       shots: [shot(fromLeft(S), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.cleared).toBe(true);
   });
 
-  it("is cleared when the last hive and the last snipe go on the same tick", () => {
+  it("is cleared when the last nest and the last Mazerat go on the same tick", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }],
-      snipes: [snipe(S)],
+      nests: [{ ...H, hits: HITS - 1 }],
+      mazerats: [mazerat(S)],
       shots: [
         shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT),
         shot(fromLeft(S), RIGHT),
       ],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toEqual([]);
-    expect(after.snipes).toEqual([]);
+    expect(after.nests).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.cleared).toBe(true);
   });
 
-  it("is cleared when a snipe's shot destroys the last hive (2.5: it counts toward clearing)", () => {
+  it("is cleared when a Mazerat's shot destroys the last nest (2.5: it counts toward clearing)", () => {
     const state = arena({
-      hives: [{ ...H, hits: HITS - 1 }],
-      snipeShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
+      nests: [{ ...H, hits: HITS - 1 }],
+      mazeratShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.hives).toEqual([]);
+    expect(after.nests).toEqual([]);
     expect(after.cleared).toBe(true);
   });
 
-  it("is cleared when a snipe's shot kills the last snipe", () => {
+  it("is cleared when a Mazerat's shot kills the last Mazerat", () => {
     const state = arena({
-      snipes: [snipe(S)],
-      snipeShots: [shot(fromLeft(S), RIGHT)],
+      mazerats: [mazerat(S)],
+      mazeratShots: [shot(fromLeft(S), RIGHT)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.cleared).toBe(true);
   });
 
-  it("is cleared with a player's shot still in flight", () => {
+  it("is cleared with a Vermazer's shot still in flight", () => {
     const state = arena({
-      snipes: [snipe(S)],
+      mazerats: [mazerat(S)],
       shots: [shot(fromLeft(S), RIGHT), shot({ x: 10, y: 20 }, DOWN)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.shots).toHaveLength(1);
     expect(after.cleared).toBe(true);
   });
 
-  it("is cleared with a snipe's shot still in flight (6.2: no hives, snipes or ghosts)", () => {
+  it("is cleared with a Mazerat's shot still in flight (6.2: no nests, Mazerats or ghosts)", () => {
     const state = arena({
-      snipes: [snipe(S)],
+      mazerats: [mazerat(S)],
       shots: [shot(fromLeft(S), RIGHT)],
-      snipeShots: [shot({ x: 10, y: 20 }, DOWN)],
+      mazeratShots: [shot({ x: 10, y: 20 }, DOWN)],
     });
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
-    expect(after.snipeShots).toHaveLength(1);
+    expect(after.mazerats).toEqual([]);
+    expect(after.mazeratShots).toHaveLength(1);
     expect(after.cleared).toBe(true);
   });
 
-  it("is cleared while the player is out of play, waiting to come back", () => {
+  it("is cleared while the Vermazer is out of play, waiting to come back", () => {
     const state = {
-      ...arena({ snipes: [snipe(S)], shots: [shot(fromLeft(S), RIGHT)] }),
+      ...arena({ mazerats: [mazerat(S)], shots: [shot(fromLeft(S), RIGHT)] }),
       respawn: SECOND,
     };
     const after = step(state, NO_INPUT);
-    expect(after.snipes).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.respawn).toBeGreaterThan(0);
     expect(after.cleared).toBe(true);
   });
 
-  it("marks a level with no hives and no snipes cleared after one tick (6.2)", () => {
+  it("marks a level with no nests and no Mazerats cleared after one tick (6.2)", () => {
     const after = step(arena({}), NO_INPUT);
-    expect(after.hives).toEqual([]);
-    expect(after.snipes).toEqual([]);
+    expect(after.nests).toEqual([]);
+    expect(after.mazerats).toEqual([]);
     expect(after.cleared).toBe(true);
   });
 
   it("stays cleared while the game is stepped on, moving and firing", () => {
     let state = step(
       arena({
-        hives: [{ ...H, hits: HITS - 1 }],
+        nests: [{ ...H, hits: HITS - 1 }],
         shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
       }),
       NO_INPUT,
@@ -828,31 +828,31 @@ describe("2.7 Levels and scoring: cleared exactly when no hive and no snipe is l
     }
   });
 
-  it("is cleared in a generated maze when the player destroys the last hive", () => {
-    // The player is at its start, 5 open cells from its block's left wall and 3 from its top
-    // wall (2.10). The block has 15 x 11 open cells, so a hive fits right of the place where the
-    // player's shot to the right appears.
+  it("is cleared in a generated maze when the Vermazer destroys the last nest", () => {
+    // The Vermazer is at its start, 5 open cells from its block's left wall and 3 from its top
+    // wall (2.10). The block has 15 x 11 open cells, so a nest fits right of the place where the
+    // Vermazer's shot to the right appears.
     const game = createGame(5, "A1");
-    const p = game.player;
-    const hive = { x: p.x + PLAYER + SHOT, y: p.y + 1 };
-    expect(clear(game.maze, { ...hive, width: HIVE, height: HIVE })).toBe(true);
+    const p = game.vermazer;
+    const nest = { x: p.x + VERMAZER + SHOT, y: p.y + 1 };
+    expect(clear(game.maze, { ...nest, width: NEST, height: NEST })).toBe(true);
     let state: GameState = {
       ...game,
-      hives: [{ ...game.hives[0], ...hive, hits: HITS - 1 }],
-      snipes: [],
+      nests: [{ ...game.nests[0], ...nest, hits: HITS - 1 }],
+      mazerats: [],
     };
     state = step(state, hold(1, 0));
     expect(state.cleared).toBe(false);
     expect(state.shots).toHaveLength(1);
     state = step(state, NO_INPUT);
-    expect(state.hives).toEqual([]);
+    expect(state.nests).toEqual([]);
     expect(state.cleared).toBe(true);
-    expect(state.score).toBe(HIVE_POINTS + levelBonus(state.lives, 2));
+    expect(state.score).toBe(NEST_POINTS + levelBonus(state.lives, 2));
   });
 });
 
 describe("2.7 Levels and scoring: the level bonus, levelBonus(lives, ticks)", () => {
-  // L is 1 or more: a level cleared by a player with no lives left is open (2.7, WP 13). T
+  // L is 1 or more: a level cleared by a Vermazer with no lives left is open (2.7, WP 13). T
   // counts the level's ticks from 1.
   const LIVES_LEFT = [1, 2, 3, 4, 5];
   const WINDOW = 18_000; // 2.7: the first 5 minutes, in which a faster clear always gives more
@@ -961,12 +961,12 @@ describe("2.7 Levels and scoring: the level bonus, levelBonus(lives, ticks)", ()
 });
 
 describe("2.7 Levels and scoring: the bonus is given once, when the level is cleared", () => {
-  // A lone hive with 19 hits waits `wait` ticks; then a player's shot destroys it on the next
+  // A lone nest with 19 hits waits `wait` ticks; then a Vermazer's shot destroys it on the next
   // tick, which clears the level on its tick T = wait + 1.
   function clearAfter(wait: number, lives: number): GameState {
-    let state = arena({ hives: [{ ...H, hits: HITS - 1 }], lives });
+    let state = arena({ nests: [{ ...H, hits: HITS - 1 }], lives });
     for (let tick = 0; tick < wait; tick++) state = quiet(state);
-    expect(state.hives).toHaveLength(1);
+    expect(state.nests).toHaveLength(1);
     expect(state.cleared).toBe(false);
     expect(state.score).toBe(0);
     state = {
@@ -974,85 +974,88 @@ describe("2.7 Levels and scoring: the bonus is given once, when the level is cle
       shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     };
     const after = step(state, NO_INPUT);
-    expect(after.hives).toEqual([]);
+    expect(after.nests).toEqual([]);
     expect(after.cleared).toBe(true);
     expect(after.lives).toBe(lives);
     return after;
   }
 
-  it("adds the bonus to the hive's points on the tick a hive clears the level", () => {
+  it("adds the bonus to the nest's points on the tick a nest clears the level", () => {
     const after = clearAfter(0, 5);
-    expect(after.score).toBe(HIVE_POINTS + levelBonus(5, 1));
+    expect(after.score).toBe(NEST_POINTS + levelBonus(5, 1));
   });
 
-  it("adds the bonus to the snipe's points on the tick a snipe clears the level", () => {
+  it("adds the bonus to the Mazerat's points on the tick a Mazerat clears the level", () => {
     const after = step(
-      arena({ snipes: [snipe(S)], shots: [shot(fromLeft(S), RIGHT)] }),
+      arena({ mazerats: [mazerat(S)], shots: [shot(fromLeft(S), RIGHT)] }),
       NO_INPUT,
     );
     expect(after.cleared).toBe(true);
-    expect(after.score).toBe(SNIPE_POINTS + levelBonus(after.lives, 1));
+    expect(after.score).toBe(MAZERAT_POINTS + levelBonus(after.lives, 1));
   });
 
-  it("gives only the bonus when a snipe's shot clears the level", () => {
-    const hive = step(
+  it("gives only the bonus when a Mazerat's shot clears the level", () => {
+    const nest = step(
       arena({
-        hives: [{ ...H, hits: HITS - 1 }],
-        snipeShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
+        nests: [{ ...H, hits: HITS - 1 }],
+        mazeratShots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
       }),
       NO_INPUT,
     );
-    expect(hive.cleared).toBe(true);
-    expect(hive.score).toBe(levelBonus(hive.lives, 1));
+    expect(nest.cleared).toBe(true);
+    expect(nest.score).toBe(levelBonus(nest.lives, 1));
 
-    const snipeKilled = step(
-      arena({ snipes: [snipe(S)], snipeShots: [shot(fromLeft(S), RIGHT)] }),
+    const mazeratKilled = step(
+      arena({
+        mazerats: [mazerat(S)],
+        mazeratShots: [shot(fromLeft(S), RIGHT)],
+      }),
       NO_INPUT,
     );
-    expect(snipeKilled.cleared).toBe(true);
-    expect(snipeKilled.score).toBe(levelBonus(snipeKilled.lives, 1));
+    expect(mazeratKilled.cleared).toBe(true);
+    expect(mazeratKilled.score).toBe(levelBonus(mazeratKilled.lives, 1));
   });
 
   it("uses the lives left", () => {
     expect(levelBonus(5, SECOND)).toBeGreaterThan(levelBonus(2, SECOND));
     expect(clearAfter(SECOND - 1, 5).score).toBe(
-      HIVE_POINTS + levelBonus(5, SECOND),
+      NEST_POINTS + levelBonus(5, SECOND),
     );
     expect(clearAfter(SECOND - 1, 2).score).toBe(
-      HIVE_POINTS + levelBonus(2, SECOND),
+      NEST_POINTS + levelBonus(2, SECOND),
     );
   });
 
   it("uses the time taken: the ticks of the level up to and including the clearing one", () => {
     expect(levelBonus(5, SECOND)).toBeGreaterThan(levelBonus(5, 5 * MINUTE));
     expect(clearAfter(5 * MINUTE - 1, 5).score).toBe(
-      HIVE_POINTS + levelBonus(5, 5 * MINUTE),
+      NEST_POINTS + levelBonus(5, 5 * MINUTE),
     );
     expect(clearAfter(3 * MINUTE - 1, 4).score).toBe(
-      HIVE_POINTS + levelBonus(4, 3 * MINUTE),
+      NEST_POINTS + levelBonus(4, 3 * MINUTE),
     );
   });
 
-  it("is given after the last snipe, not when the last hive goes before it", () => {
+  it("is given after the last Mazerat, not when the last nest goes before it", () => {
     let state = arena({
-      hives: [{ ...H, hits: HITS - 1 }],
-      snipes: [snipe(S)],
+      nests: [{ ...H, hits: HITS - 1 }],
+      mazerats: [mazerat(S)],
       shots: [shot(fromLeft({ x: H.x, y: H.y + 1 }), RIGHT)],
     });
     state = step(state, NO_INPUT);
     expect(state.cleared).toBe(false);
-    expect(state.score).toBe(HIVE_POINTS);
+    expect(state.score).toBe(NEST_POINTS);
     const ticks = 30;
     state = run(state, ticks - 2);
-    expect(state.snipes).toHaveLength(1);
-    expect(state.score).toBe(HIVE_POINTS);
-    // A player's shot just left of where the snipe now is kills it on the next tick.
-    state = { ...state, shots: [shot(fromLeft(state.snipes[0]), RIGHT)] };
+    expect(state.mazerats).toHaveLength(1);
+    expect(state.score).toBe(NEST_POINTS);
+    // A Vermazer's shot just left of where the Mazerat now is kills it on the next tick.
+    state = { ...state, shots: [shot(fromLeft(state.mazerats[0]), RIGHT)] };
     state = step(state, NO_INPUT);
-    expect(state.snipes).toEqual([]);
+    expect(state.mazerats).toEqual([]);
     expect(state.cleared).toBe(true);
     expect(state.score).toBe(
-      HIVE_POINTS + SNIPE_POINTS + levelBonus(state.lives, ticks),
+      NEST_POINTS + MAZERAT_POINTS + levelBonus(state.lives, ticks),
     );
   });
 
@@ -1109,11 +1112,11 @@ describe("2.6 Skill level: the digit sets the lives", () => {
     const state: GameState = {
       ...game,
       maze: room,
-      player: { ...game.player, ...centre },
-      hives: [{ ...game.hives[0], ...H2, hits: 0 }],
-      snipes: [],
+      vermazer: { ...game.vermazer, ...centre },
+      nests: [{ ...game.nests[0], ...H2, hits: 0 }],
+      mazerats: [],
       shots: [],
-      snipeShots: [shot({ x: centre.x - SHOT, y: centre.y + 1 }, RIGHT)],
+      mazeratShots: [shot({ x: centre.x - SHOT, y: centre.y + 1 }, RIGHT)],
     };
     const after = step(state, NO_INPUT);
     expect(after.lives).toBe(lives - 1);
@@ -1124,14 +1127,16 @@ describe("2.6 Skill level: the digit sets the lives", () => {
 describe("2.10 Sizes: the places the scoring tests use", () => {
   it("are open in the room", () => {
     for (const h of [H, H2, { x: 50, y: 40 }]) {
-      expect(clear(room, { ...h, width: HIVE, height: HIVE })).toBe(true);
+      expect(clear(room, { ...h, width: NEST, height: NEST })).toBe(true);
     }
     for (const s of [S, S2]) {
-      expect(clear(room, { ...s, width: SNIPE_W, height: SNIPE_H })).toBe(true);
+      expect(clear(room, { ...s, width: MAZERAT_W, height: MAZERAT_H })).toBe(
+        true,
+      );
       expect(clear(room, { ...fromLeft(s), width: SHOT, height: SHOT })).toBe(
         true,
       );
     }
-    expect(clear(room, { ...P, width: PLAYER, height: PLAYER })).toBe(true);
+    expect(clear(room, { ...P, width: VERMAZER, height: VERMAZER })).toBe(true);
   });
 });

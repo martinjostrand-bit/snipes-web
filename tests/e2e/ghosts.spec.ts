@@ -12,7 +12,7 @@ import {
   GHOST,
   ghostInSight,
   ghostsOnHud,
-  snipeFacing,
+  mazeratFacing,
   type InSight,
 } from "./ghosts";
 import { shown, type Screen } from "./screens";
@@ -22,11 +22,11 @@ import { shown, type Screen } from "./screens";
 // typed on the title screen, on Playwright's fake clock (canvas.ts), with a fire key held from
 // the game's first tick where the game needs one.
 //
-// - The HUD's enemies left (3) count the snipes and the ghosts on the map.
+// - The HUD's enemies left (3) count the Mazerats and the ghosts on the map.
 // - A ghost is drawn over its 2 x 2 cells (3).
-// - A snipe is drawn with its head on its face half (2.4, 3): the right half when it goes
+// - A Mazerat is drawn with its head on its face half (2.4, 3): the right half when it goes
 //   down-left, left or up-left, else the left half. The head (#3ddc5a) fills most of its half
-//   and the other half holds only a small arrow, so of the snipe's drawn pixels more are on
+//   and the other half holds only a small arrow, so of the Mazerat's drawn pixels more are on
 //   its face side (WP 11c).
 
 // Page time, in ms, for `ticks` ticks of the game.
@@ -76,7 +76,7 @@ async function sides(
 }
 
 test.describe("3 Presentation: the HUD counts ghosts among the enemies left", () => {
-  test("enemies left is the snipes and the ghosts on the map", async ({
+  test("enemies left is the Mazerats and the ghosts on the map", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -91,8 +91,8 @@ test.describe("3 Presentation: the HUD counts ghosts among the enemies left", ()
       skill: sight.skill,
       score: sight.state.score,
       lives: sight.state.lives,
-      hives: sight.state.hives.length,
-      enemies: sight.state.snipes.length + sight.state.ghosts.length,
+      nests: sight.state.nests.length,
+      enemies: sight.state.mazerats.length + sight.state.ghosts.length,
     });
     expect(errors).toEqual([]);
   });
@@ -117,12 +117,12 @@ test.describe("3 Presentation: ghosts are drawn", () => {
   });
 });
 
-test.describe("2.4 Snipes and ghosts / 3 Presentation: a snipe's head is drawn on its face half", () => {
+test.describe("2.4 Mazerats and ghosts / 3 Presentation: a Mazerat's head is drawn on its face half", () => {
   async function look(page: Page, sight: InSight) {
     const errors = await openWithClock(page, `/?seed=${sight.seed}`);
     await page.clock.runFor(ms(sight.tick) - OPEN_MS);
     const drawn = await sides(page, sight.area);
-    // Guard: the snipe is drawn in the area.
+    // Guard: the Mazerat is drawn in the area.
     expect(drawn.all).toBeGreaterThan((4 * 2 * CELL_PX * CELL_PX) / 16);
     // Spec 3 (WP 11c): its face half shows the head's colour.
     const head = await pixelOf(page, "#3ddc5a");
@@ -140,7 +140,7 @@ test.describe("2.4 Snipes and ghosts / 3 Presentation: a snipe's head is drawn o
     browser,
   }) => {
     test.setTimeout(180_000);
-    const right = await look(page, snipeFacing(true));
+    const right = await look(page, mazeratFacing(true));
     expect(
       right.right,
       `drawn pixels left ${right.left}, right ${right.right}`,
@@ -148,7 +148,7 @@ test.describe("2.4 Snipes and ghosts / 3 Presentation: a snipe's head is drawn o
     const context = await browser.newContext();
     try {
       const other = await context.newPage();
-      const left = await look(other, snipeFacing(false));
+      const left = await look(other, mazeratFacing(false));
       expect(
         left.left,
         `drawn pixels left ${left.left}, right ${left.right}`,

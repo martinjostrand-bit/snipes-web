@@ -15,25 +15,25 @@ import {
 // being 1 (tests/unit/scoring.test.ts checks these in full). Every tick:
 //
 // - the score is a whole number, at least 0, and never goes down;
-// - the level is marked cleared exactly when no hive and no snipe is left, whatever shots are
-//   in flight and whether or not the player is in play (2.7, 6.2);
-// - the score goes up only by the 2.7 points: 100 for each hive and 10 for each snipe destroyed
-//   on a tick on which a player's shot hit it (also when a snipe's shot made the final hit),
+// - the level is marked cleared exactly when no nest and no Mazerat is left, whatever shots are
+//   in flight and whether or not the Vermazer is in play (2.7, 6.2);
+// - the score goes up only by the 2.7 points: 100 for each nest and 10 for each Mazerat destroyed
+//   on a tick on which a Vermazer's shot hit it (also when a Mazerat's shot made the final hit),
 //   and the bonus once, on the tick the level is cleared (6.2: at most once a level). So the
-//   rise, less any bonus, is a multiple of 10, at most 100 for each hive that went and 10 for
-//   each snipe a player's shot in flight could have hit, as each shot hits one target;
-// - on a tick with no snipe's shot in flight, every hive and snipe that went was destroyed by a
-//   player's shot (a snipe's shot first moves on the tick after it appears, 2.4), so the rise
-//   is at least 100 for each hive that went and 10 for each snipe fewer.
+//   rise, less any bonus, is a multiple of 10, at most 100 for each nest that went and 10 for
+//   each Mazerat a Vermazer's shot in flight could have hit, as each shot hits one target;
+// - on a tick with no Mazerat's shot in flight, every nest and Mazerat that went was destroyed by a
+//   Vermazer's shot (a Mazerat's shot first moves on the tick after it appears, 2.4), so the rise
+//   is at least 100 for each nest that went and 10 for each Mazerat fewer.
 //
 // Ghosts come with WP 15, so the games use letters without ghosts (A to C). Lives are topped
 // up, so that the game goes on after the last one (WP 13) and no level is ever cleared by a
-// player with no lives left, the case 2.7 leaves open.
+// Vermazer with no lives left, the case 2.7 leaves open.
 
 type Axis = InputState["moveX"];
 
-const HIVE_POINTS = 100;
-const SNIPE_POINTS = 10;
+const NEST_POINTS = 100;
+const MAZERAT_POINTS = 10;
 const MINUTE = 60 * 60; // ticks in a minute at 60 ticks/s (4.3)
 const AXES: Axis[] = [-1, 0, 1];
 const SLOW = 120_000;
@@ -49,7 +49,7 @@ function drawer(seed: number): (n: number) => number {
 }
 
 // A fixed input log: random movement, Space and fire keys every 5 to 40 ticks. Space is held
-// less often than in the other simulations, so that the player fires more.
+// less often than in the other simulations, so that the Vermazer fires more.
 function inputLog(seed: number, ticks: number): InputState[] {
   const draw = drawer(seed);
   const log: InputState[] = [];
@@ -88,10 +88,10 @@ function watch(): Watch {
     if (!Number.isInteger(score) || score < 0) report(`score ${score}`);
     if (score < before.score) report(`score ${before.score} -> ${score}`);
 
-    const none = after.hives.length === 0 && after.snipes.length === 0;
+    const none = after.nests.length === 0 && after.mazerats.length === 0;
     if (after.cleared !== none) {
       report(
-        `cleared ${after.cleared} with ${after.hives.length} hives and ${after.snipes.length} snipes`,
+        `cleared ${after.cleared} with ${after.nests.length} nests and ${after.mazerats.length} Mazerats`,
       );
     }
 
@@ -99,21 +99,24 @@ function watch(): Watch {
       after.cleared && !before.cleared ? levelBonus(after.lives, n) : 0;
     if (bonus > 0) totals.bonuses++;
     const points = score - before.score - bonus;
-    const hivesGone = before.hives.length - after.hives.length;
-    const fewerSnipes = Math.max(0, before.snipes.length - after.snipes.length);
+    const nestsGone = before.nests.length - after.nests.length;
+    const fewerMazerats = Math.max(
+      0,
+      before.mazerats.length - after.mazerats.length,
+    );
     const most =
-      HIVE_POINTS * hivesGone +
-      SNIPE_POINTS * Math.min(before.snipes.length, before.shots.length);
-    if (points % SNIPE_POINTS !== 0 || points < 0 || points > most) {
+      NEST_POINTS * nestsGone +
+      MAZERAT_POINTS * Math.min(before.mazerats.length, before.shots.length);
+    if (points % MAZERAT_POINTS !== 0 || points < 0 || points > most) {
       report(
-        `score +${score - before.score} (bonus ${bonus}) with ${hivesGone} hives gone, ${before.snipes.length} snipes and ${before.shots.length} shots before`,
+        `score +${score - before.score} (bonus ${bonus}) with ${nestsGone} nests gone, ${before.mazerats.length} Mazerats and ${before.shots.length} shots before`,
       );
     }
-    if (before.snipeShots.length === 0) {
-      const least = HIVE_POINTS * hivesGone + SNIPE_POINTS * fewerSnipes;
+    if (before.mazeratShots.length === 0) {
+      const least = NEST_POINTS * nestsGone + MAZERAT_POINTS * fewerMazerats;
       if (points < least) {
         report(
-          `score +${points} for ${hivesGone} hives and ${fewerSnipes} snipes the player destroyed`,
+          `score +${points} for ${nestsGone} nests and ${fewerMazerats} Mazerats the Vermazer destroyed`,
         );
       }
     }
@@ -123,8 +126,8 @@ function watch(): Watch {
 }
 
 // Plays `ticks` ticks of the input log from a new game, checking every tick. With `calm`, the
-// snipes' shots are taken away as they appear, before they first move, so that every hive and
-// snipe that goes is destroyed by a player's shot.
+// Mazerats' shots are taken away as they appear, before they first move, so that every nest and
+// Mazerat that goes is destroyed by a Vermazer's shot.
 function play(
   seed: number,
   skill: string,
@@ -136,7 +139,7 @@ function play(
   for (const [i, keys] of inputLog(seed + 1, ticks).entries()) {
     const before = state;
     state = step(state, keys);
-    if (calm) state = { ...state, snipeShots: [] };
+    if (calm) state = { ...state, mazeratShots: [] };
     checks.tick(before, state, i + 1);
   }
   return { checks, state };
@@ -160,7 +163,7 @@ describe("2.7 Levels and scoring / 6.2 Invariants: the score and the cleared mar
   );
 
   it.each(cases)(
-    "seed %d at %s, two minutes, every kill by the player's shots",
+    "seed %d at %s, two minutes, every kill by the Vermazer's shots",
     (seed, skill) => {
       const { checks, state } = play(seed, skill, 2 * MINUTE, true);
       expect(checks.problems).toEqual([]);
@@ -170,7 +173,7 @@ describe("2.7 Levels and scoring / 6.2 Invariants: the score and the cleared mar
   );
 
   it(
-    "the player's shots score in these games",
+    "the Vermazer's shots score in these games",
     () => {
       // Guard: the checks above saw points scored, so they checked something.
       let kills = 0;

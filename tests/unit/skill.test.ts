@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import * as skill from "../../src/core/skill";
 
 // Spec 2.6, 6.2 and 9.1 WP 15: the letter of the skill level switches four rule features on or
-// off and sets the snipes' accuracy and the ghosts' burst chance, from one small lookup table
+// off and sets the Mazerats' accuracy and the ghosts' burst chance, from one small lookup table
 // in core/ (2.6).
 //
 // - `features(skill)` in src/core/skill.ts gives, for a skill level such as "M5", which of the
-//   four features its letter enables: `{ ghosts, bouncing, deadlyWalls, hivesResist }`, each a
+//   four features its letter enables: `{ ghosts, bouncing, deadlyWalls, nestsResist }`, each a
 //   boolean, and nothing else (6.2: exactly the features in the 2.6 table, no more).
-// - `accuracy(skill)` (WP 10) gives the letter's snipe accuracy.
+// - `accuracy(skill)` (WP 10) gives the letter's Mazerat accuracy.
 // - `burstChance(skill)` gives the letter's ghost burst chance per draw (2.4): 1/128, 1/64 or
 //   1/32 for the letters with ghosts, and 0 for the letters without.
 // - None of them depends on the digit.
@@ -32,9 +32,9 @@ function letters(ranges: string): Set<string> {
 const GHOSTS = letters("D-F, I-L, O, P, S-Z");
 const BOUNCING = letters("G-L, Q-Z");
 const DEADLY_WALLS = letters("M-Z");
-const HIVES_RESIST = letters("W-Z");
+const NESTS_RESIST = letters("W-Z");
 
-// Spec 2.6: snipe accuracy, letters A to Z.
+// Spec 2.6: Mazerat accuracy, letters A to Z.
 const ACCURACY = [
   2, 3, 4, 3, 4, 4, 3, 4, 3, 4, 4, 5, 3, 4, 3, 4, 3, 4, 3, 4, 4, 5, 4, 4, 5, 5,
 ];
@@ -51,7 +51,7 @@ function expected(letter: string) {
     ghosts: GHOSTS.has(letter),
     bouncing: BOUNCING.has(letter),
     deadlyWalls: DEADLY_WALLS.has(letter),
-    hivesResist: HIVES_RESIST.has(letter),
+    nestsResist: NESTS_RESIST.has(letter),
   };
 }
 
@@ -75,14 +75,14 @@ describe("2.6 Skill level: the letter enables exactly its features", () => {
         ghosts: false,
         bouncing: false,
         deadlyWalls: false,
-        hivesResist: false,
+        nestsResist: false,
       });
     }
     expect(skill.features("Z9")).toEqual({
       ghosts: true,
       bouncing: true,
       deadlyWalls: true,
-      hivesResist: true,
+      nestsResist: true,
     });
   });
 
@@ -92,7 +92,7 @@ describe("2.6 Skill level: the letter enables exactly its features", () => {
     expect(on("ghosts")).toBe("DEFIJKLOPSTUVWXYZ");
     expect(on("bouncing")).toBe("GHIJKLQRSTUVWXYZ");
     expect(on("deadlyWalls")).toBe("MNOPQRSTUVWXYZ");
-    expect(on("hivesResist")).toBe("WXYZ");
+    expect(on("nestsResist")).toBe("WXYZ");
   });
 
   it("gives plain data that does not change between calls", () => {

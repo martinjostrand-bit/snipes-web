@@ -44,7 +44,7 @@ describe("2.7 Levels and scoring: the level bonus formula", () => {
     expect(levelBonus(lives, ticks)).toBe(bonus);
   });
 
-  // A game with no hive and no snipe is cleared at the end of its first tick (2.7), T = 1, with
+  // A game with no nest and no Mazerat is cleared at the end of its first tick (2.7), T = 1, with
   // the digit's lives (2.6) and no other points that tick: the score is the bonus alone.
   it.each([
     ["A1", 2000], // 5 lives
@@ -55,7 +55,7 @@ describe("2.7 Levels and scoring: the level bonus formula", () => {
   ])(
     "gives a game at %s cleared on its first tick a score of %d",
     (skill, score) => {
-      const game = { ...createGame(5, skill), hives: [], snipes: [] };
+      const game = { ...createGame(5, skill), nests: [], mazerats: [] };
       const after = step(game, NO_INPUT);
       expect(after.cleared).toBe(true);
       expect(after.score).toBe(score);

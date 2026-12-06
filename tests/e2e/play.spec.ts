@@ -1,16 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 import { canvasLabel, collectErrors, openWithClock } from "./canvas";
-import { CELL_PX, PLAYER_AREA_ON_CANVAS, quietSeeds } from "./game";
+import { CELL_PX, VERMAZER_AREA_ON_CANVAS, quietSeeds } from "./game";
 
 // Spec 2.1, 2.2, 2.8, 2.10, 3, 4.1 and 9.1 WP 07, WP 07b and WP 11b: the game is drawn on one
 // canvas with the Canvas 2D API. The canvas has a fixed size in pixels (`canvas.width` x
 // `canvas.height`): 80 x 44 maze cells plus the HUD row, at 16 x 16 pixels per cell, so
 // 1280 x 720. It is shown scaled by the largest whole number that fits the window (in CSS
-// pixels), at x1 in a 1280 x 720 window. The view scrolls to keep the player centred, and an
-// arrow key moves the player.
+// pixels), at x1 in a 1280 x 720 window. The view scrolls to keep the Vermazer centred, and an
+// arrow key moves the Vermazer.
 // The tests read the canvas pixels in the page through its 2D context; the image only changes
 // when the game does, so a still game gives the same pixels frame after frame, except for the
-// player's own footprint and a cell all round it, where it blinks and shows its eyebrows now
+// Vermazer's own footprint and a cell all round it, where it blinks and shows its eyebrows now
 // and then (3). The hashes leave them out.
 
 interface Shot {
@@ -20,7 +20,7 @@ interface Shot {
 }
 
 interface Shift {
-  /** Pixels the drawing moved, in the direction the player moved; 0 if it did not scroll. */
+  /** Pixels the drawing moved, in the direction the Vermazer moved; 0 if it did not scroll. */
   readonly shift: number;
   /** Share of pixels that match with that shift. */
   readonly match: number;
@@ -51,9 +51,9 @@ interface ProbeWindow {
   probe: Probe;
 }
 
-// What the probe's hashes leave out: the HUD row, `hud` pixels high, and the player's
+// What the probe's hashes leave out: the HUD row, `hud` pixels high, and the Vermazer's
 // footprint with a cell all round it.
-const PROBE_SKIP = { ...PLAYER_AREA_ON_CANVAS, hud: CELL_PX };
+const PROBE_SKIP = { ...VERMAZER_AREA_ON_CANVAS, hud: CELL_PX };
 
 async function installProbe(page: Page): Promise<void> {
   await page.evaluate((skip) => {
@@ -64,8 +64,8 @@ async function installProbe(page: Page): Promise<void> {
       if (!canvas || !ctx) throw new Error("No canvas with a 2D context");
       return ctx.getImageData(0, 0, canvas.width, canvas.height);
     };
-    // A hash of the image below the HUD row, leaving out the player's area (`skip`).
-    // The HUD counts the enemies left (3, WP 13), which goes up whenever a hive anywhere in
+    // A hash of the image below the HUD row, leaving out the Vermazer's area (`skip`).
+    // The HUD counts the enemies left (3, WP 13), which goes up whenever a nest anywhere in
     // the maze spawns.
     const hash = (image: ImageData): number => {
       const pixels = new Uint32Array(image.data.buffer);
@@ -158,7 +158,7 @@ async function installProbe(page: Page): Promise<void> {
           }
           return total === 0 ? 0 : same / total;
         };
-        // Up to 10 cells across or 5 down, more than the player moves in these tests.
+        // Up to 10 cells across or 5 down, more than the Vermazer moves in these tests.
         const limit = Math.floor((axis === "x" ? width : height) / 8);
         const matchAtZero = matchFor(0);
         let best = { shift: 0, match: matchAtZero };
@@ -196,13 +196,13 @@ async function settle(page: Page, name: string): Promise<Shot> {
 // Opens the game and waits until it has drawn the maze across the canvas: at least half of
 // its 4 x 4 equal blocks show more than one colour. A block can fall inside an open
 // corridor of 15 x 11 cells (2.10), so not every block need show a wall.
-// Spec 4.3 and 9.1 WP 09: the game starts from a known seed (`?seed=N`) in which no hive or
-// snipe comes near the view for a minute, so that only the player and its shots change it.
+// Spec 4.3 and 9.1 WP 09: the game starts from a known seed (`?seed=N`) in which no nest or
+// Mazerat comes near the view for a minute, so that only the Vermazer and its shots change it.
 // Spec 3 and 9.1 WP 13: the page opens on the title screen, and Enter starts the game.
 async function openGame(page: Page): Promise<string[]> {
   const errors = collectErrors(page);
   await page.goto(`/?seed=${quietSeeds(1)[0]}`);
-  await expect.poll(() => canvasLabel(page)).toContain("Snipes Web");
+  await expect.poll(() => canvasLabel(page)).toContain("Vermaze 82");
   await page.keyboard.press("Enter");
   await installProbe(page);
   await expect
@@ -391,7 +391,7 @@ const MOVES = [
   ["ArrowUp", "y", -1],
 ] as const;
 
-test.describe("2.1 Maze and 2.8 Controls: an arrow key moves the player", () => {
+test.describe("2.1 Maze and 2.8 Controls: an arrow key moves the Vermazer", () => {
   test("the view stays still while no key is held", async ({ page }) => {
     await openGame(page);
     const first = await settle(page, "first");
@@ -399,9 +399,9 @@ test.describe("2.1 Maze and 2.8 Controls: an arrow key moves the player", () => 
     expect((await snap(page, "later")).hash).toBe(first.hash);
   });
 
-  // The player starts in an open cell of a connected maze, so at least one of the four
+  // The Vermazer starts in an open cell of a connected maze, so at least one of the four
   // straight directions is open. A key into a wall changes nothing, so each is tried in turn.
-  test("an arrow key moves the player, the view scrolls with it, and releasing the key stops it", async ({
+  test("an arrow key moves the Vermazer, the view scrolls with it, and releasing the key stops it", async ({
     page,
   }) => {
     const errors = await openGame(page);
@@ -426,7 +426,7 @@ test.describe("2.1 Maze and 2.8 Controls: an arrow key moves the player", () => 
         continue;
       }
 
-      // Releasing the key stops the player, so the view settles again.
+      // Releasing the key stops the Vermazer, so the view settles again.
       await settle(page, "after");
       const shift = await page.evaluate(
         (axis) =>
@@ -437,8 +437,8 @@ test.describe("2.1 Maze and 2.8 Controls: an arrow key moves the player", () => 
           ),
         axis,
       );
-      // The maze moved across the screen the way the player went, while the player stayed in
-      // the middle: the new picture is the old one shifted, not the old one with a moved player.
+      // The maze moved across the screen the way the Vermazer went, while the Vermazer stayed in
+      // the middle: the new picture is the old one shifted, not the old one with a moved Vermazer.
       expect(shift.shift, `${key}: ${JSON.stringify(shift)}`).not.toBe(0);
       expect(Math.sign(shift.shift), `${key}: ${JSON.stringify(shift)}`).toBe(
         sign,
@@ -452,22 +452,22 @@ test.describe("2.1 Maze and 2.8 Controls: an arrow key moves the player", () => 
       expect(errors).toEqual([]);
       return;
     }
-    throw new Error(`No arrow key moved the player: ${blocked.join(", ")}`);
+    throw new Error(`No arrow key moved the Vermazer: ${blocked.join(", ")}`);
   });
 });
 
-// Spec 2.5, 2.8, 2.10, 3 and 9.1 WP 08: W A S D fire. The player starts in the middle of a
+// Spec 2.5, 2.8, 2.10, 3 and 9.1 WP 08: W A S D fire. The Vermazer starts in the middle of a
 // block with open cells on every side (2.10), so a shot fired straight from the start has
-// room to appear. The shot is drawn outside the player's footprint, flies to the wall and
-// disappears; the wall is unharmed and the player does not move, so the view does not scroll.
-// The player's own cells and a cell all round them are left out of the comparison, because its
+// room to appear. The shot is drawn outside the Vermazer's footprint, flies to the wall and
+// disappears; the wall is unharmed and the Vermazer does not move, so the view does not scroll.
+// The Vermazer's own cells and a cell all round them are left out of the comparison, because its
 // eyes look in the last firing direction, blink now and then, and its eyebrows show on every
 // shot and now and then (3).
 // A shot moves a cell per tick (2.5), so from the start it reaches the wall within a few ticks,
 // less time than a frame takes on a busy machine; a page on wall time can run its whole flight
 // within one frame and never draw it. So this test runs the page on Playwright's fake clock
 // (canvas.ts `openWithClock`): a frame every 16 ms of page time, each running about one tick.
-const PLAYER_BOX = PLAYER_AREA_ON_CANVAS;
+const VERMAZER_BOX = VERMAZER_AREA_ON_CANVAS;
 
 // Like `settle`, on the fake clock: runs the page until two shots 150 ms of page time apart
 // are the same.
@@ -492,12 +492,12 @@ function mazeHash(page: Page): Promise<number> {
         box.width,
         box.height,
       ),
-    { box: PLAYER_BOX, hud: CELL_PX },
+    { box: VERMAZER_BOX, hud: CELL_PX },
   );
 }
 
 test.describe("2.5 Bullets and 2.8 Controls: a fire key shoots", () => {
-  test("each of W A S D draws a shot that flies off, without moving the player", async ({
+  test("each of W A S D draws a shot that flies off, without moving the Vermazer", async ({
     page,
   }) => {
     const errors = await openWithClock(page, `/?seed=${quietSeeds(1)[0]}`);
@@ -515,7 +515,7 @@ test.describe("2.5 Bullets and 2.8 Controls: a fire key shoots", () => {
         drawn = (await mazeHash(page)) !== before;
       }
       await page.keyboard.up(key);
-      expect(drawn, `${key} drew no shot outside the player`).toBe(true);
+      expect(drawn, `${key} drew no shot outside the Vermazer`).toBe(true);
 
       // The shot has hit the wall and gone; the maze is drawn exactly as before.
       await settleOnClock(page, "after");

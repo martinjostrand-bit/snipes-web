@@ -15,7 +15,7 @@ import type { Point } from "../src/core/grid";
 // curve (`arc`, `arcTo`, `ellipse`, `bezierCurveTo`, `quadraticCurveTo`), a gradient or
 // pattern, a fill style that is not a colour, a global alpha other than 1, a shadow or a
 // filter, clearing pixels, and any other method the context does not know. A recording
-// context never throws, so code that draws other things (walls, hives, shots) can be
+// context never throws, so code that draws other things (walls, nests, shots) can be
 // recorded too; its tests then look only at the shapes they need.
 
 export type Shape =

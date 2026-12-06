@@ -1,8 +1,8 @@
 // Spec 2.6: a skill level is a letter A to Z and a digit 1 to 9, such as "A1" or "M5".
-// The digit sets how many hives there are, the most enemies on the map at once and the lives a
-// game starts with; the letter sets which features are on, how accurately snipes aim and how
+// The digit sets how many nests there are, the most enemies on the map at once and the lives a
+// game starts with; the letter sets which features are on, how accurately Mazerats aim and how
 // likely a ghost is to burst.
-const HIVES = [3, 3, 4, 4, 5, 5, 6, 8, 10];
+const NESTS = [3, 3, 4, 4, 5, 5, 6, 8, 10];
 const MAX_ENEMIES = [10, 20, 30, 40, 60, 80, 100, 120, 150];
 const LIVES = [5, 5, 5, 5, 5, 4, 4, 3, 2];
 
@@ -10,11 +10,11 @@ export interface Features {
   readonly ghosts: boolean;
   readonly bouncing: boolean;
   readonly deadlyWalls: boolean;
-  readonly hivesResist: boolean;
+  readonly nestsResist: boolean;
 }
 
 // Spec 2.6: for each letter, A to Z: the features it enables (G ghosts, B bouncing diagonal
-// shots, D deadly walls, H hives resisting snipe shots), the snipes' accuracy and the ghosts'
+// shots, D deadly walls, H nests resisting Mazerat shots), the Mazerats' accuracy and the ghosts'
 // burst chance per draw (0 without ghosts).
 const LETTERS: readonly [features: string, accuracy: number, burst: number][] =
   [
@@ -60,8 +60,8 @@ function digit(skill: string): number {
   return Number(skill[1]);
 }
 
-export function hiveCount(skill: string): number {
-  return HIVES[digit(skill) - 1];
+export function nestCount(skill: string): number {
+  return NESTS[digit(skill) - 1];
 }
 
 export function maxEnemies(skill: string): number {
@@ -82,7 +82,7 @@ export function features(skill: string): Features {
     ghosts: on.includes("G"),
     bouncing: on.includes("B"),
     deadlyWalls: on.includes("D"),
-    hivesResist: on.includes("H"),
+    nestsResist: on.includes("H"),
   };
 }
 

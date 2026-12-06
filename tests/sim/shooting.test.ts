@@ -19,7 +19,7 @@ import { playOn as step } from "../play-on";
 
 // Spec 2.1, 2.5, 2.10, 6.2 and 9.1 WP 08: whole games with shooting, run headless from a seed
 // and scripted input. `state.shots` holds the shots in flight, each a 2 x 2 footprint whose
-// position is its top-left cell. Every tick no cell of a shot or of the player's footprint is
+// position is its top-left cell. Every tick no cell of a shot or of the Vermazer's footprint is
 // a wall, and the maze is unchanged (walls are unharmed by default). `moveShots(maze, shots,
 // targets)` moves shots on by one tick and reports, per shot that entered a target's
 // footprint, the target's index in `hits`; every flight follows the rules of 2.5 and 2.10.
@@ -33,7 +33,7 @@ interface Box {
   readonly height: number;
 }
 
-const PLAYER = 4;
+const VERMAZER = 4;
 const SHOT = 2;
 const SEEDS = Array.from({ length: 20 }, (_, i) => i * 7919 + 3);
 const TICKS = 60 * 60; // one minute at 60 ticks/s (4.3)
@@ -129,22 +129,22 @@ function inputLog(seed: number, ticks: number): InputState[] {
 }
 
 // A walk that explores the maze while firing: every 5 to 24 ticks it holds new keys. Three
-// times in four it moves in a straight direction in which the player's footprint has room.
+// times in four it moves in a straight direction in which the Vermazer's footprint has room.
 function explore(
   seed: number,
   ticks: number,
   onTick: (state: GameState, tick: number) => void,
 ): GameState {
   const draw = drawer(seed);
-  // Without hives or snipes, which would kill the player and move it to a new place (WP 11).
-  let state: GameState = { ...createGame(seed), hives: [], snipes: [] };
+  // Without nests or Mazerats, which would kill the Vermazer and move it to a new place (WP 11).
+  let state: GameState = { ...createGame(seed), nests: [], mazerats: [] };
   let tick = 0;
   while (tick < ticks) {
     let input = randomInput(draw);
     if (draw(4) > 0) {
-      const { x, y } = state.player;
+      const { x, y } = state.vermazer;
       const open = STRAIGHT.filter(([dx, dy]) =>
-        fits(state.maze, { x: x + dx, y: y + dy }, PLAYER),
+        fits(state.maze, { x: x + dx, y: y + dy }, VERMAZER),
       );
       if (open.length > 0) {
         const [moveX, moveY] = open[draw(open.length)];
@@ -253,7 +253,7 @@ function moveSpeed(): number {
   return Math.max(1, speed);
 }
 
-describe("6.2 Invariants: no cell covered by a bullet or the player is ever a wall (2.10)", () => {
+describe("6.2 Invariants: no cell covered by a bullet or the Vermazer is ever a wall (2.10)", () => {
   it.each(SEEDS)(
     "holds every tick of a minute's walk while firing (seed %d)",
     (seed) => {
@@ -264,8 +264,8 @@ describe("6.2 Invariants: no cell covered by a bullet or the player is ever a wa
       let shotTicks = 0;
 
       const end = explore(seed, TICKS, (state, tick) => {
-        if (!fits(maze, state.player, PLAYER)) {
-          problems.push(`tick ${tick}: player on a wall`);
+        if (!fits(maze, state.vermazer, VERMAZER)) {
+          problems.push(`tick ${tick}: Vermazer on a wall`);
         }
         if (state.shots.length > 0) shotTicks++;
         for (const shot of state.shots) {
