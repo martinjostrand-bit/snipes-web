@@ -1,52 +1,58 @@
 import { cellAt, wrap, type Box, type Grid, type Point } from "./grid";
 import type { InputState } from "./state";
 
-// Spec 2.2: ticks between two steps of the player, at normal speed and with Space held.
+// Spec 2.2: ticks between two steps of the Vermazer, at normal speed and with Space held.
 const STEP_TICKS = 3;
 const FAST_STEP_TICKS = 2;
 
-// Spec 2.10: the player covers PLAYER_SIZE x PLAYER_SIZE cells; its position is the top-left one.
-export const PLAYER_SIZE = 4;
+// Spec 2.10: the Vermazer covers VERMAZER_SIZE x VERMAZER_SIZE cells; its position is the
+// top-left one.
+export const VERMAZER_SIZE = 4;
 
-export interface Player {
+export interface Vermazer {
   readonly x: number;
   readonly y: number;
-  /** Ticks left before the player may take its next step. */
+  /** Ticks left before the Vermazer may take its next step. */
   readonly wait: number;
 }
 
-export function playerBox(player: Point): Box {
-  return { x: player.x, y: player.y, width: PLAYER_SIZE, height: PLAYER_SIZE };
+export function vermazerBox(vermazer: Point): Box {
+  return {
+    x: vermazer.x,
+    y: vermazer.y,
+    width: VERMAZER_SIZE,
+    height: VERMAZER_SIZE,
+  };
 }
 
 // Spec 2.1, 2.2 and 2.10: one cell at a time in 8 directions, faster with Space, blocked by
-// walls under any cell of the footprint, wrapping at the edges. Holding a key keeps the player
-// moving; releasing it stops the player.
-export function movePlayer(
+// walls under any cell of the footprint, wrapping at the edges. Holding a key keeps the Vermazer
+// moving; releasing it stops the Vermazer.
+export function moveVermazer(
   maze: Grid,
-  player: Player,
+  vermazer: Vermazer,
   input: InputState,
-): Player {
-  if (player.wait > 0) return { ...player, wait: player.wait - 1 };
-  const move = nextMove(maze, player.x, player.y, input.moveX, input.moveY);
-  if (!move) return player;
-  const to = wrap(maze, { x: player.x + move.dx, y: player.y + move.dy });
+): Vermazer {
+  if (vermazer.wait > 0) return { ...vermazer, wait: vermazer.wait - 1 };
+  const move = nextMove(maze, vermazer.x, vermazer.y, input.moveX, input.moveY);
+  if (!move) return vermazer;
+  const to = wrap(maze, { x: vermazer.x + move.dx, y: vermazer.y + move.dy });
   const wait = (input.fast ? FAST_STEP_TICKS : STEP_TICKS) - 1;
-  return { ...player, x: to.x, y: to.y, wait };
+  return { ...vermazer, x: to.x, y: to.y, wait };
 }
 
-// Spec 2.2 and 2.10: with deadly walls on, the player touches a wall when its step is due (a
+// Spec 2.2 and 2.10: with deadly walls on, the Vermazer touches a wall when its step is due (a
 // direction is held and the wait is over) and the held direction is not a plain step.
 export function touchesWall(
   maze: Grid,
-  player: Player,
+  vermazer: Vermazer,
   input: InputState,
 ): boolean {
   const { moveX: dx, moveY: dy } = input;
   return (
-    player.wait === 0 &&
+    vermazer.wait === 0 &&
     (dx !== 0 || dy !== 0) &&
-    !plainStep(maze, player.x, player.y, dx, dy)
+    !plainStep(maze, vermazer.x, vermazer.y, dx, dy)
   );
 }
 
@@ -65,7 +71,7 @@ function plainStep(
 }
 
 // Spec 2.2 and 2.10: the plain step, or else for a diagonal the horizontal step and then the
-// vertical step, each tested with the whole footprint. Undefined means the player stays put.
+// vertical step, each tested with the whole footprint. Undefined means the Vermazer stays put.
 function nextMove(
   maze: Grid,
   x: number,
@@ -83,8 +89,8 @@ function nextMove(
 
 // Spec 2.10: a position is open when every cell of the footprint there is open, with wrap-around.
 function fits(maze: Grid, x: number, y: number): boolean {
-  for (let dy = 0; dy < PLAYER_SIZE; dy++) {
-    for (let dx = 0; dx < PLAYER_SIZE; dx++) {
+  for (let dy = 0; dy < VERMAZER_SIZE; dy++) {
+    for (let dx = 0; dx < VERMAZER_SIZE; dx++) {
       if (cellAt(maze, { x: x + dx, y: y + dy }) === "wall") return false;
     }
   }

@@ -19,14 +19,14 @@ import {
 // After a long pause (a hidden tab), catch up at most this much game time.
 const MAX_FRAME_MS = 100;
 
-const TITLE = `Snipes Web v${__APP_VERSION__}`;
+const TITLE = `Vermaze 82 v${__APP_VERSION__}`;
 
 // Spec 2.7 and 3: what is stored locally: the last skill level started, and the best score
 // for each skill level.
-const SKILL_KEY = "snipes-web.skill";
-const bestKey = (skill: string): string => `snipes-web.best.${skill}`;
+const SKILL_KEY = "vermaze-82.skill";
+const bestKey = (skill: string): string => `vermaze-82.best.${skill}`;
 // Spec 3: mute is stored locally too, as MUTED; anything else stored means sound is on.
-const MUTE_KEY = "snipes-web.mute";
+const MUTE_KEY = "vermaze-82.mute";
 const MUTED = "on";
 
 // Spec 3: the game works without storage, and then nothing is stored.
@@ -102,7 +102,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   canvas.setAttribute("aria-label", "Sprite preview");
 } else if (canvas && ctx) {
   const seed = seedFrom(params.get("seed"));
-  // Spec 4.3: for tests, `?won=1` starts every game with no hives and no snipes.
+  // Spec 4.3: for tests, `?won=1` starts every game with no nests and no Mazerats.
   const wonAtOnce = params.get("won") === "1";
 
   // Spec 3: title -> playing <-> paused -> won or game over ("ended") -> playing or title.
@@ -127,8 +127,8 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     save(SKILL_KEY, skill);
     const gameSeed = seed ?? Math.floor(Math.random() * 2 ** 32);
     const game = createGame(gameSeed, skill);
-    // A new game has no snipes yet.
-    state = wonAtOnce ? { ...game, hives: [] } : game;
+    // A new game has no Mazerats yet.
+    state = wonAtOnce ? { ...game, nests: [] } : game;
     looks = startLooks(gameSeed);
     carriedMs = 0;
     screen = "playing";
@@ -186,9 +186,9 @@ if (canvas && ctx && params.get("preview") === "sprites") {
         `Score: ${state.score}`,
         `Lives: ${state.lives}`,
         `Skill: ${skill}`,
-        `Hives: ${state.hives.length}`,
-        // Spec 3: the enemies left are the snipes and the ghosts.
-        `Enemies: ${state.snipes.length + state.ghosts.length}`,
+        `Nests: ${state.nests.length}`,
+        // Spec 3: the enemies left are the Mazerats and the ghosts.
+        `Enemies: ${state.mazerats.length + state.ghosts.length}`,
       ].join("   ");
       drawHud(ctx, hud);
       text = [hud];

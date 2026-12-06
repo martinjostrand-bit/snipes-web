@@ -1,6 +1,6 @@
 ---
 name: release
-description: Tag a Snipes Web release, which deploys it to production after Martin approves, then publish it on GitHub Releases (spec 5.5).
+description: Tag a Vermaze 82 release, which deploys it to production after Martin approves, then publish it on GitHub Releases (spec 5.5).
 disable-model-invocation: true
 effort: medium
 ---
@@ -36,7 +36,7 @@ Publish a release according to spec 5.5. A release is public, so get Martin's co
 7. Publish, with the changelog section as the notes (written to a file in the scratchpad):
 
    ```bash
-   gh release create vX.Y.Z --title "Snipes Web X.Y.Z" --notes-file <notes>
+   gh release create vX.Y.Z --title "Vermaze 82 X.Y.Z" --notes-file <notes>
    ```
 
 8. Report the release URL.

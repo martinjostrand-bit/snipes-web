@@ -2,20 +2,20 @@ import type { Point } from "../core/grid";
 import { createRng, nextFloat, type Rng } from "../core/rng";
 import type { GameState } from "../core/state";
 
-// Spec 3: the player, snipe and ghost sprites, flat-vector redraws of the original's
+// Spec 3: the Vermazer, Mazerat and ghost sprites, flat-vector redraws of the original's
 // characters, and the looks they are drawn with: blinks, eyebrows and open mouths. Each sprite
 // is drawn over its footprint, whose top-left corner is the context's origin, at 16 pixels per
 // cell; its shapes are given in a reference frame, scaled uniformly to fit and centred.
 
 const CELL_PX = 16;
 
-// Spec 3 (Player) colours.
+// Spec 3 (Vermazer) colours.
 const BODY = "#e8eef5";
 const SHADE = "#aebdcc";
 const PUPIL = "#05070d";
 const ACCENT = "#35e0ff";
 
-// Spec 3 (Snipe) colours.
+// Spec 3 (Mazerat) colours.
 const HEAD = "#3ddc5a";
 const HEAD_SHADE = "#24a844";
 const DARK = "#05070d";
@@ -84,10 +84,10 @@ function inFrame(
   ctx.restore();
 }
 
-// Spec 3: the player over its 4 x 4 cells: two square eyes above two outward-pointing
+// Spec 3: the Vermazer over its 4 x 4 cells: two square eyes above two outward-pointing
 // triangles. The pupils look in the last firing direction `aim` ((0, 0) before the first
 // shot); while blinking each eye is only its shade strip; the eyebrows are drawn last.
-export function drawPlayer(
+export function drawVermazer(
   ctx: CanvasRenderingContext2D,
   aim: Point,
   look: { blinking: boolean; brows: boolean },
@@ -119,7 +119,7 @@ export function drawPlayer(
   });
 }
 
-// Spec 3: the snipe's head, upright, over the 2 x 2 cells whose left edge is `x` pixels from
+// Spec 3: the Mazerat's head, upright, over the 2 x 2 cells whose left edge is `x` pixels from
 // the context's origin.
 function drawHead(
   ctx: CanvasRenderingContext2D,
@@ -152,10 +152,10 @@ function drawHead(
   });
 }
 
-// Spec 2.4 and 3: a snipe over its 4 x 2 cells: the upright head on its face half (the right
+// Spec 2.4 and 3: a Mazerat over its 4 x 2 cells: the upright head on its face half (the right
 // half when it goes down-left, left or up-left) and, in its spear half, the arrow at the
 // head's scale, centred on the half and turned to its direction `dir`.
-export function drawSnipe(
+export function drawMazerat(
   ctx: CanvasRenderingContext2D,
   dir: { readonly dx: number; readonly dy: number },
   look: { blinking: boolean; mouthOpen: boolean },
@@ -173,7 +173,7 @@ export function drawSnipe(
   ctx.restore();
 }
 
-// Spec 3: a ghost over its 2 x 2 cells: the snipe's head without the arrow, its mouth shut.
+// Spec 3: a ghost over its 2 x 2 cells: the Mazerat's head without the arrow, its mouth shut.
 export function drawGhost(
   ctx: CanvasRenderingContext2D,
   look: { blinking: boolean },
@@ -183,7 +183,7 @@ export function drawGhost(
 
 // --- Looks -----------------------------------------------------------------------------------
 
-// Spec 3: when a snipe or ghost blinks next, and until when a snipe's mouth is open, in ticks.
+// Spec 3: when a Mazerat or ghost blinks next, and until when a Mazerat's mouth is open, in ticks.
 interface FaceTimes {
   readonly blinkFrom: number;
   readonly mouthUntil: number;
@@ -196,12 +196,12 @@ export interface Looks {
   /** The ticks run since the game started. */
   readonly tick: number;
   readonly rng: Rng;
-  /** When the player's blink begins; it lasts BLINK_TICKS. */
+  /** When the Vermazer's blink begins; it lasts BLINK_TICKS. */
   readonly blinkFrom: number;
-  /** When the player's eyebrows are shown from and until. */
+  /** When the Vermazer's eyebrows are shown from and until. */
   readonly browsFrom: number;
   readonly browsUntil: number;
-  /** Each snipe's and ghost's, by its identity. */
+  /** Each Mazerat's and ghost's, by its identity. */
   readonly faces: ReadonlyMap<number, FaceTimes>;
 }
 
@@ -212,7 +212,7 @@ function draw(rng: Rng, [low, high]: Pair): [ticks: number, next: Rng] {
 }
 
 // Spec 3: the looks when a game starts, from the view's generator seeded with `seed`: the
-// player does not blink and its eyebrows are hidden. Its first blink begins a random 120 to
+// Vermazer does not blink and its eyebrows are hidden. Its first blink begins a random 120 to
 // 300 ticks after the game started, and the first showing of its eyebrows 180 to 360 after
 // its first tick.
 export function startLooks(seed: number): Looks {
@@ -229,15 +229,15 @@ export function startLooks(seed: number): Looks {
 }
 
 // Spec 3: the looks after one more tick has run, `state` being the state `step` returned for
-// it. A shot fired by the player on it shows the eyebrows for 36 ticks from it and cancels a
+// it. A shot fired by the Vermazer on it shows the eyebrows for 36 ticks from it and cancels a
 // random showing not yet begun; when a showing or a blink ends, the next begins a random gap
-// later. A snipe or ghost new on it first blinks a random 120 to 300 ticks later, and a snipe
+// later. A Mazerat or ghost new on it first blinks a random 120 to 300 ticks later, and a Mazerat
 // whose shot appeared on it opens its mouth for 9 ticks.
 export function tickLooks(looks: Looks, state: GameState): Looks {
   const tick = looks.tick + 1;
   let { rng, blinkFrom, browsFrom, browsUntil } = looks;
   let gap: number;
-  // The player's shots fired on this tick follow the ones that were in flight before it.
+  // The Vermazer's shots fired on this tick follow the ones that were in flight before it.
   if (state.shots.length > state.motion.movedShots) {
     browsFrom = tick;
     browsUntil = tick + BROWS_TICKS;
@@ -252,7 +252,7 @@ export function tickLooks(looks: Looks, state: GameState): Looks {
     blinkFrom = tick + gap;
   }
   const faces = new Map<number, FaceTimes>();
-  for (const { id } of [...state.snipes, ...state.ghosts]) {
+  for (const { id } of [...state.mazerats, ...state.ghosts]) {
     let face = looks.faces.get(id);
     if (face === undefined || tick === face.blinkFrom + BLINK_TICKS) {
       [gap, rng] = draw(rng, BLINK_GAP);
@@ -270,8 +270,8 @@ function blinks(tick: number, from: number): boolean {
   return from <= tick && tick < from + BLINK_TICKS;
 }
 
-// Spec 3: how the player is drawn.
-export function playerLook(looks: Looks): {
+// Spec 3: how the Vermazer is drawn.
+export function vermazerLook(looks: Looks): {
   blinking: boolean;
   brows: boolean;
 } {
@@ -282,20 +282,20 @@ export function playerLook(looks: Looks): {
   };
 }
 
-// Spec 3: how `state.snipes[i]` is drawn, `state` being the state given to the last tickLooks.
-export function snipeLook(
+// Spec 3: how `state.mazerats[i]` is drawn, `state` being the state given to the last tickLooks.
+export function mazeratLook(
   looks: Looks,
   state: GameState,
   i: number,
 ): { blinking: boolean; mouthOpen: boolean } {
-  const face = looks.faces.get(state.snipes[i].id);
+  const face = looks.faces.get(state.mazerats[i].id);
   return {
     blinking: face !== undefined && blinks(looks.tick, face.blinkFrom),
     mouthOpen: face !== undefined && looks.tick < face.mouthUntil,
   };
 }
 
-// Spec 3: how `state.ghosts[i]` is drawn, as for snipeLook.
+// Spec 3: how `state.ghosts[i]` is drawn, as for mazeratLook.
 export function ghostLook(
   looks: Looks,
   state: GameState,

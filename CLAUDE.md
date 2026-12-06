@@ -1,4 +1,4 @@
-# Snipes Web
+# Vermaze 82
 
 Single-player browser remake of the 1982 maze shooter Snipes, in TypeScript with no runtime dependencies.
 
@@ -18,7 +18,7 @@ npm run test:e2e  # build, then Playwright tests in Chromium, Firefox and WebKit
 
 - `src/core/` is pure game logic: no DOM, no timers, no `Math.random` or `Date.now` (lint-enforced, spec 4.3). It never imports from `render/` or `input/`.
 - The version is only in `package.json` `version` (spec 5.5).
-- Tests name the spec section they check, e.g. `describe("2.3 Hives", …)`.
+- Tests name the spec section they check, e.g. `describe("2.3 Nests", …)`.
 - LF line endings everywhere. Never commit `node_modules/`, `dist/` or `coverage/`.
 
 ## Roles (spec 5.7)

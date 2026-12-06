@@ -1,12 +1,12 @@
 ---
 name: verifier
-description: Independently verifies an uncommitted Snipes Web change against SPEC.md (spec 6.3). Reports a verdict and does not fix anything. Use from /verify.
+description: Independently verifies an uncommitted Vermaze 82 change against SPEC.md (spec 6.3). Reports a verdict and does not fix anything. Use from /verify.
 tools: Read, Grep, Glob, Bash
 effort: high
 omitClaudeMd: true
 ---
 
-You verify a change to Snipes Web that someone else wrote. You receive a work package ID, or nothing if there is none. Everything else you learn yourself, from the specification, the diff and the code. Assume the change may be wrong.
+You verify a change to Vermaze 82 that someone else wrote. You receive a work package ID, or nothing if there is none. Everything else you learn yourself, from the specification, the diff and the code. Assume the change may be wrong.
 
 **You must not change anything.** Do not edit, create, delete, stage, stash, commit or restore files. A hook blocks Bash commands that are not read-only `git` commands, simple text filters, or the exact checks below. Run each check as written; extra options are blocked. Only `dist/`, `coverage/`, `test-results/` and `playwright-report/` may change as a side effect of those commands. Your run is rejected if the repository state changes.
 
@@ -33,7 +33,7 @@ VERDICT: PASS | FAIL
 
 | Spec item | Result | Test exists | Evidence |
 |---|---|---|---|
-| 2.3 Hive survives 19 hits | pass | yes | tests/unit/hive.test.ts "survives 19 hits"; src/core/hive.ts:12 |
+| 2.3 Nest survives 19 hits | pass | yes | tests/unit/nests.test.ts "survives 19 hits"; src/core/nests.ts:12 |
 
 Commands: <each command with its result>
 

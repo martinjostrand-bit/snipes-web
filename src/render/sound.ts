@@ -9,20 +9,20 @@ export interface Beep {
 
 const SHOT: Beep = { hz: 880, seconds: 0.04 };
 const HIT: Beep = { hz: 440, seconds: 0.08 };
-const HIVE_DESTROYED: Beep = { hz: 220, seconds: 0.3 };
+const NEST_DESTROYED: Beep = { hz: 220, seconds: 0.3 };
 const DEATH: Beep = { hz: 160, seconds: 0.6 };
 
 const VOLUME = 0.1;
 
 // Spec 3: the beep for what happened in the ticks from `before` to `after`, or undefined if
 // nothing did. When several things happened, only the beep of the one listed first is played:
-// a death (also by a ghost bursting), a hive destroyed, a hit (on a hive, or a snipe or ghost
-// killed), a shot the player fired.
+// a death (also by a ghost bursting), a nest destroyed, a hit (on a nest, or a Mazerat or ghost
+// killed), a shot the Vermazer fired.
 export function beepFor(before: GameState, after: GameState): Beep | undefined {
   if (after.lives < before.lives) return DEATH;
-  if (after.hives.length < before.hives.length) return HIVE_DESTROYED;
+  if (after.nests.length < before.nests.length) return NEST_DESTROYED;
   if (
-    hiveHits(after) > hiveHits(before) ||
+    nestHits(after) > nestHits(before) ||
     after.enemiesKilled > before.enemiesKilled
   ) {
     return HIT;
@@ -34,8 +34,8 @@ export function beepFor(before: GameState, after: GameState): Beep | undefined {
   return undefined;
 }
 
-function hiveHits(state: GameState): number {
-  return state.hives.reduce((sum, h) => sum + h.hits, 0);
+function nestHits(state: GameState): number {
+  return state.nests.reduce((sum, h) => sum + h.hits, 0);
 }
 
 // Spec 3: plays `beep` at once on `audio`, fading out so that it does not click.

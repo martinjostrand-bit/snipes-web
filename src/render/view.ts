@@ -1,17 +1,17 @@
 import { GHOST_SIZE } from "../core/ghosts";
 import { cellAt, wrap, type Grid, type Point } from "../core/grid";
-import { HIVE_SIZE, type Hive } from "../core/hives";
-import { PLAYER_SIZE } from "../core/player";
+import { NEST_SIZE, type Nest } from "../core/nests";
+import { VERMAZER_SIZE } from "../core/vermazer";
 import { SHOT_SIZE } from "../core/shots";
-import { SNIPE_H, SNIPE_W } from "../core/snipes";
+import { MAZERAT_H, MAZERAT_W } from "../core/mazerats";
 import type { GameState, Slide } from "../core/state";
 import {
   drawGhost,
-  drawPlayer,
-  drawSnipe,
+  drawVermazer,
+  drawMazerat,
   ghostLook,
-  playerLook,
-  snipeLook,
+  vermazerLook,
+  mazeratLook,
   type Looks,
 } from "./sprites";
 
@@ -21,27 +21,30 @@ export const VIEW_COLS = 80;
 export const VIEW_ROWS = 44;
 export const CELL_PX = 16;
 
-// The view cell of the player's top-left cell: as many columns left of the footprint as right
+// The view cell of the Vermazer's top-left cell: as many columns left of the footprint as right
 // of it, and as many rows above as below.
-const PLAYER_COL = (VIEW_COLS - PLAYER_SIZE) / 2;
-const PLAYER_ROW = (VIEW_ROWS - PLAYER_SIZE) / 2;
+const VERMAZER_COL = (VIEW_COLS - VERMAZER_SIZE) / 2;
+const VERMAZER_ROW = (VIEW_ROWS - VERMAZER_SIZE) / 2;
 
 const FLOOR = "#0b0e17";
 const WALL = "#3d6ee8";
 // A shot's glow: its white core fades through `glow` to nothing at its edge.
-const PLAYER_SHOT = { glow: "#7fe0ff", edge: "rgba(127, 224, 255, 0)" };
-const SNIPE_SHOT = { glow: "#ff5a8c", edge: "rgba(255, 90, 140, 0)" };
-// Spec 2.3: a hive's colour for 0-4, 5-9, 10-14 and 15-19 hits taken.
-const HIVE_STAGES = ["#30d0d0", "#40c040", "#f08c20", "#f03c3c"];
+const VERMAZER_SHOT = { glow: "#7fe0ff", edge: "rgba(127, 224, 255, 0)" };
+const MAZERAT_SHOT = { glow: "#ff5a8c", edge: "rgba(255, 90, 140, 0)" };
+// Spec 2.3: a nest's colour for 0-4, 5-9, 10-14 and 15-19 hits taken.
+const NEST_STAGES = ["#30d0d0", "#40c040", "#f08c20", "#f03c3c"];
 const LABEL = "#ccc";
 
 // Spec 2.1 and 3: the maze cell, wrapped into the grid, drawn at the top-left of the view
-// that has the player's footprint in its middle. It may be fractional.
-export function viewOrigin(maze: Grid, player: Point): Point {
-  return wrap(maze, { x: player.x - PLAYER_COL, y: player.y - PLAYER_ROW });
+// that has the Vermazer's footprint in its middle. It may be fractional.
+export function viewOrigin(maze: Grid, vermazer: Point): Point {
+  return wrap(maze, {
+    x: vermazer.x - VERMAZER_COL,
+    y: vermazer.y - VERMAZER_ROW,
+  });
 }
 
-// Spec 3: where the player and each snipe, ghost, player's shot and snipe's shot of `state`
+// Spec 3: where the Vermazer and each Mazerat, ghost, Vermazer's shot and Mazerat's shot of `state`
 // are drawn, `alpha` (0 to 1) of a tick after `step` made it, in maze cells that may be
 // fractional and are not wrapped. A step slides at an even speed from the cell it left,
 // arriving when the next step is due; for a shot that bounced on its second step, that is
@@ -51,11 +54,11 @@ export function drawnPositions(
   state: GameState,
   alpha: number,
 ): {
-  player: Point;
-  snipes: Point[];
+  vermazer: Point;
+  mazerats: Point[];
   ghosts: Point[];
   shots: Point[];
-  snipeShots: Point[];
+  mazeratShots: Point[];
 } {
   const { maze, motion } = state;
   const slid = (at: Point, slide: Slide | undefined): Point => {
@@ -71,17 +74,19 @@ export function drawnPositions(
     };
   };
   return {
-    player: slid(state.player, motion.player),
-    snipes: state.snipes.map((s, i) => slid(s, motion.snipes[i])),
+    vermazer: slid(state.vermazer, motion.vermazer),
+    mazerats: state.mazerats.map((s, i) => slid(s, motion.mazerats[i])),
     ghosts: state.ghosts.map((g, i) => slid(g, motion.ghosts[i])),
     shots: state.shots.map((s, i) => slid(s, motion.shots[i])),
-    snipeShots: state.snipeShots.map((s, i) => slid(s, motion.snipeShots[i])),
+    mazeratShots: state.mazeratShots.map((s, i) =>
+      slid(s, motion.mazeratShots[i]),
+    ),
   };
 }
 
-// Spec 3: draws the part of the maze around the player's drawn position, below the HUD row,
-// with the player in the middle, `alpha` of a tick after `state` (see drawnPositions). One
-// maze cell is one square character cell on the canvas. The player, snipes and ghosts are
+// Spec 3: draws the part of the maze around the Vermazer's drawn position, below the HUD row,
+// with the Vermazer in the middle, `alpha` of a tick after `state` (see drawnPositions). One
+// maze cell is one square character cell on the canvas. The Vermazer, Mazerats and ghosts are
 // drawn with their `looks` (sprites.ts), given the same `state`.
 export function drawGame(
   ctx: CanvasRenderingContext2D,
@@ -91,7 +96,7 @@ export function drawGame(
 ): void {
   const { maze } = state;
   const drawn = drawnPositions(state, alpha);
-  const origin = viewOrigin(maze, drawn.player);
+  const origin = viewOrigin(maze, drawn.vermazer);
   ctx.save();
   // Everything is cut at the view's edge, so that nothing covers the HUD row.
   ctx.beginPath();
@@ -114,12 +119,12 @@ export function drawGame(
     draw();
     ctx.restore();
   };
-  for (const hive of state.hives) {
-    place(hive, HIVE_SIZE, HIVE_SIZE, () => drawHive(ctx, hive));
+  for (const nest of state.nests) {
+    place(nest, NEST_SIZE, NEST_SIZE, () => drawNest(ctx, nest));
   }
-  state.snipes.forEach((snipe, i) => {
-    place(drawn.snipes[i], SNIPE_W, SNIPE_H, () =>
-      drawSnipe(ctx, snipe, snipeLook(looks, state, i)),
+  state.mazerats.forEach((mazerat, i) => {
+    place(drawn.mazerats[i], MAZERAT_W, MAZERAT_H, () =>
+      drawMazerat(ctx, mazerat, mazeratLook(looks, state, i)),
     );
   });
   drawn.ghosts.forEach((p, i) => {
@@ -128,23 +133,23 @@ export function drawGame(
     );
   });
   for (const p of drawn.shots) {
-    place(p, SHOT_SIZE, SHOT_SIZE, () => drawShot(ctx, PLAYER_SHOT));
+    place(p, SHOT_SIZE, SHOT_SIZE, () => drawShot(ctx, VERMAZER_SHOT));
   }
-  for (const p of drawn.snipeShots) {
-    place(p, SHOT_SIZE, SHOT_SIZE, () => drawShot(ctx, SNIPE_SHOT));
+  for (const p of drawn.mazeratShots) {
+    place(p, SHOT_SIZE, SHOT_SIZE, () => drawShot(ctx, MAZERAT_SHOT));
   }
-  // Spec 2.2: the player is not shown while it is out of play, between death and respawn.
+  // Spec 2.2: the Vermazer is not shown while it is out of play, between death and respawn.
   if (state.respawn === 0) {
-    ctx.translate(PLAYER_COL * CELL_PX, (PLAYER_ROW + 1) * CELL_PX);
-    drawPlayer(ctx, state.aim, playerLook(looks));
+    ctx.translate(VERMAZER_COL * CELL_PX, (VERMAZER_ROW + 1) * CELL_PX);
+    drawVermazer(ctx, state.aim, vermazerLook(looks));
   }
   ctx.restore();
 }
 
 // Spec 4.3: the sprite preview, `?preview=sprites`: the sprites still on the dark background,
 // each centred in a slot of 6 x 6 cells, in rows of 9 slots from the top-left corner: the
-// player without and with eyebrows, each in the 8 directions and then before the first shot;
-// a snipe with its mouth shut and open, in the 8 directions; and a ghost.
+// Vermazer without and with eyebrows, each in the 8 directions and then before the first shot;
+// a Mazerat with its mouth shut and open, in the 8 directions; and a ghost.
 export function drawPreview(ctx: CanvasRenderingContext2D): void {
   const slot = 6 * CELL_PX;
   const directions = [
@@ -177,15 +182,15 @@ export function drawPreview(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(0, 0, VIEW_COLS * CELL_PX, (VIEW_ROWS + 1) * CELL_PX);
   [false, true].forEach((brows, row) => {
     [...directions, { dx: 0, dy: 0 }].forEach(({ dx, dy }, col) => {
-      inSlot(col, row, PLAYER_SIZE, PLAYER_SIZE, () =>
-        drawPlayer(ctx, { x: dx, y: dy }, { blinking: false, brows }),
+      inSlot(col, row, VERMAZER_SIZE, VERMAZER_SIZE, () =>
+        drawVermazer(ctx, { x: dx, y: dy }, { blinking: false, brows }),
       );
     });
   });
   [false, true].forEach((mouthOpen, i) => {
     directions.forEach((dir, col) => {
-      inSlot(col, 2 + i, SNIPE_W, SNIPE_H, () =>
-        drawSnipe(ctx, dir, { blinking: false, mouthOpen }),
+      inSlot(col, 2 + i, MAZERAT_W, MAZERAT_H, () =>
+        drawMazerat(ctx, dir, { blinking: false, mouthOpen }),
       );
     });
   });
@@ -268,23 +273,23 @@ function disc(
   ctx.fill();
 }
 
-// Spec 2.3: the colour a hive that has taken `hits` hits is drawn in. It changes every 5 hits,
+// Spec 2.3: the colour a nest that has taken `hits` hits is drawn in. It changes every 5 hits,
 // from cyan through green and orange to red, so the player can see how close it is to
 // breaking.
-export function hiveColour(hits: number): string {
-  return HIVE_STAGES[Math.min(Math.floor(hits / 5), HIVE_STAGES.length - 1)];
+export function nestColour(hits: number): string {
+  return NEST_STAGES[Math.min(Math.floor(hits / 5), NEST_STAGES.length - 1)];
 }
 
-// Spec 2.3 and 3: our own hive, over its 4 x 4 cells: a rounded frame in the colour of its
+// Spec 2.3 and 3: our own nest, over its 4 x 4 cells: a rounded frame in the colour of its
 // stage around a centre that flashes, bright and dim every 8 ticks.
-function drawHive(ctx: CanvasRenderingContext2D, hive: Hive): void {
-  const colour = hiveColour(hive.hits);
+function drawNest(ctx: CanvasRenderingContext2D, nest: Nest): void {
+  const colour = nestColour(nest.hits);
   ctx.strokeStyle = colour;
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.roundRect(6, 6, 52, 52, 8);
   ctx.stroke();
-  if (Math.floor(hive.wait / 8) % 2 !== 0) ctx.globalAlpha = 0.35;
+  if (Math.floor(nest.wait / 8) % 2 !== 0) ctx.globalAlpha = 0.35;
   disc(ctx, 32, 32, 12, colour);
 }
 
