@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { canvasLabel, collectErrors, openWithClock } from "./canvas";
+import { collectErrors, leaveStart, openWithClock } from "./canvas";
 import { CELL_PX, VERMAZER_AREA_ON_CANVAS, quietSeeds } from "./game";
 
 // Spec 2.1, 2.2, 2.8, 2.10, 3, 4.1 and 9.1 WP 07, WP 07b and WP 11b: the game is drawn on one
@@ -198,11 +198,12 @@ async function settle(page: Page, name: string): Promise<Shot> {
 // corridor of 15 x 11 cells (2.10), so not every block need show a wall.
 // Spec 4.3 and 9.1 WP 09: the game starts from a known seed (`?seed=N`) in which no nest or
 // Mazerat comes near the view for a minute, so that only the Vermazer and its shots change it.
-// Spec 3 and 9.1 WP 13: the page opens on the title screen, and Enter starts the game.
+// Spec 3, 3.1 and 9.1 WP 13 and 22: the page opens on the start screen, Space goes on to the
+// title screen, and Enter there starts the game.
 async function openGame(page: Page): Promise<string[]> {
   const errors = collectErrors(page);
   await page.goto(`/?seed=${quietSeeds(1)[0]}`);
-  await expect.poll(() => canvasLabel(page)).toContain("Vermaze 82");
+  await leaveStart(page);
   await page.keyboard.press("Enter");
   await installProbe(page);
   await expect

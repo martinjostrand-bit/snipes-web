@@ -1,11 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   canvasHash,
-  canvasLabel,
+  leaveStartOnClock,
   OPEN_MS,
   openTitleWithClock,
   openWithClock,
-  TITLE_MS,
 } from "./canvas";
 import { quietSeeds, TICKS_PER_SECOND } from "./game";
 import { gameOverRun, shown, type Ending, type Shown } from "./screens";
@@ -77,12 +76,11 @@ async function fireFor(page: Page, time: number): Promise<void> {
 }
 
 // Loads the page again, at `path` or, without it, at the same address, on the fake clock, and
-// runs it for TITLE_MS, showing the title screen.
+// leaves the start screen it opens on for the title screen (3.1, WP 22; canvas.ts).
 async function reopen(page: Page, path?: string): Promise<void> {
   if (path === undefined) await page.reload();
   else await page.goto(path);
-  await page.clock.runFor(TITLE_MS);
-  expect(await canvasLabel(page)).toContain("Vermaze 82");
+  await leaveStartOnClock(page);
 }
 
 // On the title screen of a page on the fake clock: types the skill level `skill`.
@@ -574,8 +572,10 @@ test.describe("2.8 Controls / 3 Presentation: M on the game-over screen, and mut
     expect(over.screen, over.label).toBe("over");
     expect(over.score).toBe(run.score);
 
-    // Esc to the title and Enter: the next game is silent.
-    const title = await pressOnClock(page, "Escape");
+    // Esc to the start screen, Space to the title and Enter: the next game is silent.
+    const start = await pressOnClock(page, "Escape");
+    expect(start.screen, start.label).toBe("start");
+    const title = await pressOnClock(page, "Space");
     expect(title.screen, title.label).toBe("title");
     expect(title.skill).toBe(run.skill);
     await startRun(page, run, "Enter", 300);

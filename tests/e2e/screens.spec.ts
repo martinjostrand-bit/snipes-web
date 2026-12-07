@@ -5,6 +5,7 @@ import { createGame } from "../../src/core/state";
 import {
   canvasHash,
   floorPixel,
+  logoPixels,
   OPEN_MS,
   openTitleWithClock,
   openWithClock,
@@ -17,15 +18,18 @@ import {
   openTitle,
   read,
   shown,
+  startToTitle,
   waitFor,
   type Ending,
   type Screen,
   type Shown,
 } from "./screens";
 
-// Spec 2, 2.2, 2.7, 2.8, 3, 4.3 and 9.1 WP 13: the screens and the flow between them: title
-// → playing ⇄ paused → won or game over → playing again or title. What each screen shows is
-// read from the canvas's accessible name (screens.ts).
+// Spec 2, 2.2, 2.7, 2.8, 3, 3.1, 4.3 and 9.1 WP 13 and 22: the screens and the flow between
+// them: start screen → title → playing ⇄ paused → won or game over → playing again or start
+// screen. What each screen shows is read from the canvas's accessible name (screens.ts). The
+// page opens on the start screen, and Space goes on to the title (3.1, WP 22; the start
+// screen's own tests are in start.spec.ts).
 //
 // - Title: the name, the version, the skill level and the best score for it. A letter A to Z
 //   (either case) sets the letter, a digit 1 to 9 the digit; other keys do nothing. Enter
@@ -35,7 +39,8 @@ import {
 // - Won and game over: the score (bonus included), the best for the skill level including this
 //   game, and "New best!" only when the score is strictly higher than the best stored before.
 //   With no stored score the best is 0. Enter or R starts a new game at the same skill level;
-//   Esc goes back to the title.
+//   Esc goes back to the start screen (from WP 22), and Space there to the title, which shows
+//   the skill level last shown.
 // - The high score is stored locally per skill level when a game is won or lost. Without
 //   storage the game still works.
 // - `?won=1` (4.3): every game on that page starts with no nests and no Mazerats, so it is won
@@ -182,13 +187,13 @@ test.describe("3 Presentation: the title screen", () => {
     expect((await waitFor(page, "playing")).skill).toBe("K4");
 
     await page.reload();
-    let title = await waitFor(page, "title");
+    let title = await startToTitle(page);
     expect(title.skill).toBe("K4");
 
     await typeSkill(page, ["d", "5"]);
     await expect.poll(async () => (await shown(page)).skill).toBe("D5");
     await page.reload();
-    title = await waitFor(page, "title");
+    title = await startToTitle(page);
     expect(title.skill).toBe("K4");
     expect(errors).toEqual([]);
   });
@@ -200,7 +205,7 @@ test.describe("3 Presentation: the title screen", () => {
     for (const bad of ["M0", "MM", "M55", "5M", ""]) {
       // Start a game at M5, so that M5 is stored, and find where.
       await page.goto("/");
-      await waitFor(page, "title");
+      await startToTitle(page);
       await typeSkill(page, ["m", "5"]);
       await page.keyboard.press("Enter");
       await waitFor(page, "playing");
@@ -220,7 +225,7 @@ test.describe("3 Presentation: the title screen", () => {
         [],
       );
       await page.reload();
-      const title = await waitFor(page, "title");
+      const title = await startToTitle(page);
       expect(title.skill, `stored "${bad}"`).toBe("A1");
     }
     expect(errors).toEqual([]);
@@ -240,7 +245,7 @@ test.describe("3 Presentation: the title screen", () => {
       }
     });
     await page.reload();
-    const title = await waitFor(page, "title");
+    const title = await startToTitle(page);
     expect(title.skill).toBe("A1");
     expect(title.best).toBe(0);
     // And the game still works.
@@ -288,7 +293,7 @@ test.describe("3 Presentation: the won screen, with ?won=1 (4.3)", () => {
     }
   });
 
-  test("Esc goes back to the title, which shows the skill level and the new best", async ({
+  test("Esc goes back to the start screen, and Space there to the title, which shows the skill level and the new best", async ({
     page,
   }) => {
     const errors = await openTitle(page, "/?won=1");
@@ -296,7 +301,8 @@ test.describe("3 Presentation: the won screen, with ?won=1 (4.3)", () => {
     await page.keyboard.press("Enter");
     await waitFor(page, "won");
     await page.keyboard.press("Escape");
-    const title = await waitFor(page, "title");
+    await waitFor(page, "start");
+    const title = await startToTitle(page);
     expect(title.label).toContain(`Vermaze 82 v${version}`);
     expect(title.skill).toBe("B2");
     expect(title.best).toBe(wonScore(2));
@@ -365,7 +371,7 @@ test.describe("2.7 Levels and scoring / 3 Presentation: the high score per skill
     expect((await waitFor(page, "won")).best).toBe(wonScore(1));
 
     await page.reload();
-    let title = await waitFor(page, "title");
+    let title = await startToTitle(page);
     expect(title.skill).toBe("A1");
     expect(title.best).toBe(wonScore(1));
 
@@ -387,7 +393,7 @@ test.describe("2.7 Levels and scoring / 3 Presentation: the high score per skill
     expect(won.newBest).toBe(true);
 
     await page.reload();
-    title = await waitFor(page, "title");
+    title = await startToTitle(page);
     expect(title.skill).toBe("A9");
     expect(title.best).toBe(wonScore(9));
     await page.keyboard.press("1");
@@ -419,7 +425,8 @@ test.describe("2.7 Levels and scoring / 3 Presentation: the high score per skill
     expect(over.score).toBe(run.score);
     expect(over.best).toBe(wonScore(9));
     expect(over.newBest).toBe(false);
-    expect(await pressOnClock(page, "Escape")).toMatchObject({
+    expect((await pressOnClock(page, "Escape")).screen).toBe("start");
+    expect(await pressOnClock(page, "Space")).toMatchObject({
       screen: "title",
       skill: "A9",
       best: wonScore(9),
@@ -449,10 +456,10 @@ test.describe("2.7 Levels and scoring / 3 Presentation: the high score per skill
     await page.keyboard.press("Enter");
     await waitFor(page, "won");
     await page.keyboard.press("Escape");
-    expect((await waitFor(page, "title")).skill).toBe("C3");
+    expect((await startToTitle(page)).skill).toBe("C3");
 
     await page.reload();
-    title = await waitFor(page, "title");
+    title = await startToTitle(page);
     expect(title.skill).toBe("A1");
     expect(title.best).toBe(0);
     expect(errors).toEqual([]);
@@ -474,7 +481,7 @@ test.describe("2.7 Levels and scoring / 3 Presentation: the high score per skill
     const won = await waitFor(page, "won");
     expect(won.score).toBe(wonScore(1));
     await page.keyboard.press("Escape");
-    await waitFor(page, "title");
+    await startToTitle(page);
     await page.keyboard.press("Enter");
     await waitFor(page, "won");
     expect(errors).toEqual([]);
@@ -559,13 +566,27 @@ test.describe("2.2 Vermazer / 3 Presentation: game over after the last life", ()
     }
   });
 
-  test("Esc goes back to the title, which shows the skill level and its best", async ({
+  test("Esc goes back to the start screen, where the logo fades in again from time 0, and Space there to the title, which shows the skill level and its best", async ({
     page,
   }) => {
     const run = gameOverRun("A9");
     const errors = await openTitleWithClock(page, `/?seed=${run.seed}`);
-    await playToTheEnd(page, run);
-    const title = await pressOnClock(page, "Escape");
+    const over = await playToTheEnd(page, run);
+    // Spec 3 and 9.1 WP 22: the end screens' hint names the start screen for Esc.
+    expect(over.label).toMatch(/\besc\b[^;]*\bstart\b/i);
+    expect(over.label).not.toMatch(/\besc\b[^;]*\btitle\b/i);
+    // Spec 3.1: the start screen's time starts again from 0, so no logo cell is fully shown
+    // in its first 250 ms, as the game went on for much longer than the 1,750 ms intro; by the
+    // intro's end, every cell is.
+    const start = await pressOnClock(page, "Escape");
+    expect(start.screen, start.label).toBe("start");
+    expect(await logoPixels(page), "a logo cell was shown at once").toBe(0);
+    await page.clock.runFor(2000);
+    expect(await logoPixels(page), "the logo did not fade in").toBeGreaterThan(
+      0,
+    );
+    expect((await shown(page)).screen).toBe("start");
+    const title = await pressOnClock(page, "Space");
     expect(title.screen, title.label).toBe("title");
     expect(title.label).toContain(`Vermaze 82 v${version}`);
     expect(title.skill).toBe("A9");

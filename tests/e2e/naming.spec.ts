@@ -2,9 +2,14 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { levelBonus } from "../../src/core/score";
 import { createGame } from "../../src/core/state";
-import { canvasLabel, OPEN_MS, openWithClock } from "./canvas";
+import {
+  canvasLabel,
+  leaveStartOnClock,
+  OPEN_MS,
+  openWithClock,
+} from "./canvas";
 import { quietSeeds } from "./game";
-import { openTitle, shown, waitFor, type Shown } from "./screens";
+import { openTitle, shown, startToTitle, waitFor, type Shown } from "./screens";
 import { audioRenders, expectHeardMore, listen, play } from "./sound";
 
 // Spec 1.1, 3 and 9.1 WP 19: the new names, with no change in behaviour.
@@ -154,7 +159,7 @@ test.describe("1.1 Naming: stored values are kept under vermaze-82. keys", () =>
     // And they are read back from there: after a reload the title shows the skill level
     // and its best.
     await page.reload();
-    const title = await waitFor(page, "title");
+    const title = await startToTitle(page);
     expect(title.skill).toBe("K4");
     expect(title.best).toBe(wonScore(4));
     expect(
@@ -176,7 +181,7 @@ test.describe("1.1 Naming: stored values are kept under vermaze-82. keys", () =>
       localStorage.setItem("snipes-web.mute", "on");
     });
     await page.reload();
-    const title = await waitFor(page, "title");
+    const title = await startToTitle(page);
     // The skill level starts afresh at A1, with a best of 0.
     expect(title.skill).toBe("A1");
     expect(title.best).toBe(0);
@@ -195,7 +200,7 @@ test.describe("1.1 Naming: stored values are kept under vermaze-82. keys", () =>
       localStorage.setItem("snipes-web.best.A1", "999999");
     });
     await page.reload();
-    await waitFor(page, "title");
+    await startToTitle(page);
     await page.keyboard.press("Enter");
     const won = await waitFor(page, "won");
     expect(won.score).toBe(wonScore(1));
@@ -244,7 +249,7 @@ test.describe("1.1 Naming: stored values are kept under vermaze-82. keys", () =>
         localStorage.setItem("snipes-web.mute", v);
       }, value);
       await page.reload();
-      await page.clock.runFor(100);
+      await leaveStartOnClock(page);
       expect((await shown(page)).screen).toBe("title");
       expect((await pressOnClock(page, "Enter")).screen).toBe("playing");
       await play(page, OPEN_MS);

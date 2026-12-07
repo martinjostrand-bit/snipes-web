@@ -15,20 +15,34 @@ export function collectErrors(page: Page): string[] {
 }
 
 // The canvas's accessible name. The canvas text is invisible to screen readers and tests, so
-// the page repeats it there (3, 5.5): the name and version on the title screen.
+// the page repeats it there (3, 3.1, 5.5): the name and version on the title screen, the
+// subtitle, version and text lines on the start screen.
 export async function canvasLabel(page: Page): Promise<string> {
   return (await page.locator("canvas").getAttribute("aria-label")) ?? "";
 }
 
-// Spec 3 and 9.1 WP 13: the page opens on the title screen, and Enter starts a game.
-// Opens the page at `path` (such as "/?seed=7"), waits for the title screen, starts a game
-// with Enter and waits until it has drawn the maze across the canvas: at least half of its
-// 4 x 4 equal blocks show more than one colour. Returns the errors the page reports, as they
-// come.
+// Spec 3.1 and 9.1 WP 22: the page opens on the start screen, whose accessible name holds
+// this line (and not "Vermaze 82", which names the title). Space or Enter goes on to the
+// title.
+export const START_LINE = "PRESS SPACE TO START";
+
+// Spec 3, 3.1 and 9.1 WP 13 and 22: the page opens on the start screen, Space goes on to the
+// title, and Enter there starts a game. On a page that shows the start screen (as after
+// opening or reloading it), waits for it, presses Space and waits for the title.
+export async function leaveStart(page: Page): Promise<void> {
+  await expect.poll(() => canvasLabel(page)).toContain(START_LINE);
+  await page.keyboard.press("Space");
+  await expect.poll(() => canvasLabel(page)).toContain("Vermaze 82");
+}
+
+// Opens the page at `path` (such as "/?seed=7"), leaves the start screen for the title, starts
+// a game with Enter and waits until it has drawn the maze across the canvas: at least half of
+// its 4 x 4 equal blocks show more than one colour. Returns the errors the page reports, as
+// they come.
 export async function open(page: Page, path: string): Promise<string[]> {
   const errors = collectErrors(page);
   await page.goto(path);
-  await expect.poll(() => canvasLabel(page)).toContain("Vermaze 82");
+  await leaveStart(page);
   await page.keyboard.press("Enter");
   // Two frames, so that the game has replaced the title on the canvas.
   await page.evaluate(
@@ -47,14 +61,26 @@ export async function open(page: Page, path: string): Promise<string[]> {
 // browser runs, as on a display of about 60 Hz (3, 4.3), each running about one tick, so a
 // test that records them, or that looks at the game at a given tick, does not depend on the
 // machine's frame rate. (An installed clock that is not paused also moves on with the wall
-// clock, by as much as the browser happens to take.) The page shows the title screen for
-// TITLE_MS of page time; then Enter starts the game (3, WP 13). When this returns, the game
-// has run for OPEN_MS of page time.
+// clock, by as much as the browser happens to take.) The page shows the start screen for
+// TITLE_MS of page time; then Space goes on to the title (3.1, WP 22), which it shows for
+// TITLE_MS; then Enter starts the game (3, WP 13). When this returns, the game has run for
+// OPEN_MS of page time.
 export const OPEN_MS = 200;
 export const TITLE_MS = 100;
 
-// Opens the page at `path` on the fake clock, paused, and runs it for TITLE_MS, showing the
-// title screen. Returns the errors the page reports, as they come.
+// On a page on the fake clock, paused, that has just been opened or reloaded: runs it for
+// TITLE_MS, showing the start screen, presses Space and runs it for TITLE_MS, showing the
+// title screen (3.1, WP 22).
+export async function leaveStartOnClock(page: Page): Promise<void> {
+  await page.clock.runFor(TITLE_MS);
+  expect(await canvasLabel(page)).toContain(START_LINE);
+  await page.keyboard.press("Space");
+  await page.clock.runFor(TITLE_MS);
+  expect(await canvasLabel(page)).toContain("Vermaze 82");
+}
+
+// Opens the page at `path` on the fake clock, paused, and leaves the start screen for the
+// title screen (leaveStartOnClock). Returns the errors the page reports, as they come.
 export async function openTitleWithClock(
   page: Page,
   path: string,
@@ -63,8 +89,7 @@ export async function openTitleWithClock(
   await page.clock.install({ time: 0 });
   await page.clock.pauseAt(1000);
   await page.goto(path);
-  await page.clock.runFor(TITLE_MS);
-  expect(await canvasLabel(page)).toContain("Vermaze 82");
+  await leaveStartOnClock(page);
   return errors;
 }
 
@@ -180,6 +205,44 @@ export function pixelOf(page: Page, colour: string): Promise<number> {
     ctx.fillRect(0, 0, 1, 1);
     return new Uint32Array(ctx.getImageData(0, 0, 1, 1).data.buffer)[0];
   }, colour);
+}
+
+// How many pixels of the whole canvas are exactly each of the CSS `colours`.
+export function countColours(
+  page: Page,
+  colours: readonly string[],
+): Promise<number[]> {
+  return page.evaluate((css) => {
+    const canvas = document.querySelector("canvas");
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) throw new Error("No canvas with a 2D context");
+    const probe = document.createElement("canvas");
+    probe.width = 1;
+    probe.height = 1;
+    const one = probe.getContext("2d");
+    if (!one) throw new Error("No 2D context");
+    const wanted = css.map((colour) => {
+      one.clearRect(0, 0, 1, 1);
+      one.fillStyle = colour;
+      one.fillRect(0, 0, 1, 1);
+      return new Uint32Array(one.getImageData(0, 0, 1, 1).data.buffer)[0];
+    });
+    const counts = wanted.map(() => 0);
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (const pixel of new Uint32Array(image.data.buffer)) {
+      const i = wanted.indexOf(pixel);
+      if (i >= 0) counts[i]++;
+    }
+    return counts;
+  }, colours);
+}
+
+// Spec 3.1: the colours only the start screen's logo has: its depth blocks (#123d1f) and its
+// arrow cells' tiles (#0b2614). Returns how many pixels of the canvas show either exactly, so
+// only logo cells drawn fully opaque count: none while every cell is still fading in.
+export async function logoPixels(page: Page): Promise<number> {
+  const [depth, tiles] = await countColours(page, ["#123d1f", "#0b2614"]);
+  return depth + tiles;
 }
 
 // The floor: the most common pixel of the view below the HUD row of `top` pixels. Corridors
