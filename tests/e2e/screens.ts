@@ -6,13 +6,15 @@ import {
   type GameState,
   type InputState,
 } from "../../src/core/state";
-import { canvasLabel } from "./canvas";
+import { canvasLabel, START_LINE } from "./canvas";
 import { nestInSight, TICKS_PER_SECOND } from "./game";
 
-// Spec 3 and 9.1 WP 13: the screens, read through the canvas's accessible name. The canvas
-// text is invisible to screen readers and tests, so the page repeats the text of the screen
-// it shows in the canvas's `aria-label`, as it has done for the title and version since M0:
+// Spec 3, 3.1 and 9.1 WP 13 and 22: the screens, read through the canvas's accessible name.
+// The canvas text is invisible to screen readers and tests, so the page repeats the text of
+// the screen it shows in the canvas's `aria-label`, as it has done for the title and version
+// since M0:
 //
+// - start screen: its text lines joined by "; ", with "PRESS SPACE TO START" (3.1);
 // - title: the name and version ("Vermaze 82 v0.5.0"), the skill level shown (such as "A1")
 //   and the best score for it ("Best: 0", "Best 0" or "Best score: 0");
 // - playing: the HUD: the score ("Score: 120"), the lives ("Lives: 3"), the skill level, the
@@ -24,7 +26,7 @@ import { nestInSight, TICKS_PER_SECOND } from "./game";
 // A label like "Score 120" may have a colon after the word; letters may be in any case. The
 // skill level is a capital letter A to Z followed by a digit 1 to 9, standing alone.
 
-export type Screen = "title" | "playing" | "paused" | "won" | "over";
+export type Screen = "start" | "title" | "playing" | "paused" | "won" | "over";
 
 const PAUSED = /\bpaused\b/i;
 const WON = /\byou won\b/i;
@@ -42,6 +44,7 @@ export function screenOf(label: string): Screen | undefined {
   if (PAUSED.test(label)) return "paused";
   if (WON.test(label)) return "won";
   if (OVER.test(label)) return "over";
+  if (label.includes(START_LINE)) return "start";
   if (LIVES.test(label)) return "playing";
   if (label.includes("Vermaze 82")) return "title";
   return undefined;
@@ -90,8 +93,17 @@ export async function waitFor(page: Page, screen: Screen): Promise<Shown> {
   return shown(page);
 }
 
-// Opens the page at `path` and waits for the title screen. Returns the errors the page
-// reports, as they come.
+// Spec 3.1 (WP 22): on a page that shows the start screen, as after opening or reloading it
+// or after Esc on the won or game-over screen, waits for it, presses Space and waits for the
+// title screen. Returns what the title shows.
+export async function startToTitle(page: Page): Promise<Shown> {
+  await waitFor(page, "start");
+  await page.keyboard.press("Space");
+  return waitFor(page, "title");
+}
+
+// Opens the page at `path`, which opens on the start screen, and goes on to the title screen
+// with Space. Returns the errors the page reports, as they come.
 export async function openTitle(page: Page, path: string): Promise<string[]> {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -99,7 +111,7 @@ export async function openTitle(page: Page, path: string): Promise<string[]> {
     if (message.type() === "error") errors.push(message.text());
   });
   await page.goto(path);
-  await waitFor(page, "title");
+  await startToTitle(page);
   return errors;
 }
 

@@ -5,7 +5,7 @@ import {
   step,
   type InputState,
 } from "../../src/core/state";
-import { canvasLabel } from "./canvas";
+import { canvasLabel, START_LINE } from "./canvas";
 import type { Ending } from "./screens";
 
 // Spec 3 and 9.1 WP 14: what the page plays, heard at the Web Audio destination.
@@ -163,8 +163,9 @@ export async function audioRenders(page: Page): Promise<boolean> {
   try {
     await listen(probe);
     await probe.goto("/");
-    await expect.poll(() => canvasLabel(probe)).toContain("Vermaze 82");
-    // A key press, so that the page may start audio. Shift does nothing on the title (3).
+    await expect.poll(() => canvasLabel(probe)).toContain(START_LINE);
+    // A key press, so that the page may start audio. Shift does nothing on the start screen
+    // (3.1).
     await probe.keyboard.press("Shift");
     const ok = await probe.evaluate(async (name) => {
       const tap = (window as unknown as Record<string, Tap | undefined>)[name];

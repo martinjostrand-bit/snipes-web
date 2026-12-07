@@ -5,6 +5,7 @@ import {
   openWithClock,
   pixelOf,
   pixelsIn,
+  START_LINE,
 } from "./canvas";
 import { CELL_PX, VERMAZER_ON_CANVAS, quietSeeds, type Box } from "./game";
 
@@ -155,7 +156,7 @@ test.describe("4.3 Game loop / 3 Presentation: the sprite preview, ?preview=spri
     expect(errors).toEqual([]);
   });
 
-  test("any other value of preview shows the game's title screen, not the sprites", async ({
+  test("any other value of preview shows the game, from its start screen, not the sprites", async ({
     page,
   }) => {
     for (const path of [
@@ -164,9 +165,10 @@ test.describe("4.3 Game loop / 3 Presentation: the sprite preview, ?preview=spri
       "/?preview=Vermazer",
     ]) {
       await page.goto(path);
+      // Spec 4.3 and 3.1 (WP 22): the game opens on the start screen.
       await expect
         .poll(() => canvasLabel(page), { message: path })
-        .toContain("Press Enter to start");
+        .toContain(START_LINE);
       expect(await count(page, VERMAZER_SLOTS[0][1], "#e8eef5"), path).toBe(0);
     }
     // And the exact value shows the sprites.

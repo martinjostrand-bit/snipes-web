@@ -5,6 +5,14 @@ import { inputFromKeys } from "./input/keyboard";
 import { beepFor, play } from "./render/sound";
 import { startLooks, tickLooks, type Looks } from "./render/sprites";
 import {
+  drawStart,
+  START_LINES,
+  startFrame,
+  startLook,
+  startTimes,
+  type StartTimes,
+} from "./render/start";
+import {
   CELL_PX,
   drawGame,
   drawHud,
@@ -66,38 +74,47 @@ function seedFrom(value: string | null): number | undefined {
   return seed <= 2 ** 32 - 1 ? seed : undefined;
 }
 
+// Spec 3.1: the window around the start screen's frame, and its background.
+const START_BACKGROUND = "#05070d";
+
+// Spec 3 and 3.1: sizes `canvas` to the window. The start screen (`start`) fills it at the
+// display's device-pixel resolution; the other screens are the view of the maze plus one HUD
+// row, scaled in whole-number steps to fit it.
+function fit(canvas: HTMLCanvasElement, start: boolean): void {
+  const { innerWidth, innerHeight, devicePixelRatio } = window;
+  const size = (width: number, height: number, scale: number): void => {
+    // Setting the size clears the canvas, so it is only set when it changes.
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    canvas.style.width = `${scale * width}px`;
+    canvas.style.height = `${scale * height}px`;
+  };
+  if (start) {
+    size(
+      Math.round(innerWidth * devicePixelRatio),
+      Math.round(innerHeight * devicePixelRatio),
+      1 / devicePixelRatio,
+    );
+    return;
+  }
+  const width = VIEW_COLS * CELL_PX;
+  const height = (VIEW_ROWS + 1) * CELL_PX;
+  const scale = Math.floor(Math.min(innerWidth / width, innerHeight / height));
+  size(width, height, Math.max(1, scale));
+}
+
 const canvas = document.querySelector<HTMLCanvasElement>("#screen");
 const ctx = canvas?.getContext("2d");
 
-if (canvas && ctx) {
-  // The canvas text is invisible to screen readers and tests, so it is repeated as a label.
-  canvas.setAttribute("role", "img");
-  canvas.width = VIEW_COLS * CELL_PX;
-  // Spec 3: the view of the maze plus one HUD row.
-  canvas.height = (VIEW_ROWS + 1) * CELL_PX;
-
-  // Spec 3: scale in whole-number steps to fit the window.
-  const fit = (): void => {
-    const scale = Math.max(
-      1,
-      Math.floor(
-        Math.min(
-          window.innerWidth / canvas.width,
-          window.innerHeight / canvas.height,
-        ),
-      ),
-    );
-    canvas.style.width = `${scale * canvas.width}px`;
-    canvas.style.height = `${scale * canvas.height}px`;
-  };
-  fit();
-  window.addEventListener("resize", fit);
-}
+// The canvas text is invisible to screen readers and tests, so it is repeated as a label.
+canvas?.setAttribute("role", "img");
 
 const params = new URLSearchParams(location.search);
 
 if (canvas && ctx && params.get("preview") === "sprites") {
   // Spec 4.3: the sprites still, instead of the game.
+  fit(canvas, false);
+  window.addEventListener("resize", () => fit(canvas, false));
   drawPreview(ctx);
   canvas.setAttribute("aria-label", "Sprite preview");
 } else if (canvas && ctx) {
@@ -105,8 +122,9 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   // Spec 4.3: for tests, `?won=1` starts every game with no nests and no Mazerats.
   const wonAtOnce = params.get("won") === "1";
 
-  // Spec 3: title -> playing <-> paused -> won or game over ("ended") -> playing or title.
-  let screen: "title" | "playing" | "paused" | "ended" = "title";
+  // Spec 3: start -> title -> playing <-> paused -> won or game over ("ended") -> playing or
+  // start.
+  let screen: "start" | "title" | "playing" | "paused" | "ended" = "start";
   let skill = loadSkill();
   // The best score for `skill`; on the won and game-over screens, including this game.
   let best = loadBest(skill);
@@ -120,6 +138,25 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   // Spec 3: the Web Audio context, made on the first key press that may start sound; none
   // without Web Audio.
   let audio: AudioContext | undefined;
+  // Spec 3.1: the start screen's random times, the frame time its time counts from (none
+  // before its first frame) and its time in ms.
+  let times: StartTimes = startTimes(Math.random);
+  let startFrom: number | undefined;
+  let startMs = 0;
+
+  const refit = (): void => fit(canvas, screen === "start");
+  refit();
+  window.addEventListener("resize", refit);
+
+  // Spec 3.1: each time the start screen is shown, its time starts again from 0 and its random
+  // times are drawn again.
+  const showStart = (): void => {
+    screen = "start";
+    times = startTimes(Math.random);
+    startFrom = undefined;
+    startMs = 0;
+    refit();
+  };
 
   // Spec 2.1, 3 and 4.3: a new game at the skill level shown, from a new seed unless the URL
   // gives one.
@@ -136,21 +173,25 @@ if (canvas && ctx && params.get("preview") === "sprites") {
 
   // Spec 2.8 and 3: the keys that change the screen, by `KeyboardEvent.key`.
   const press = (key: string): void => {
-    if (screen === "title") {
+    if (screen === "start") {
+      // Spec 3.1: Space or Enter goes on to the title; every other key does nothing.
+      if (key === " " || key === "Enter") {
+        screen = "title";
+        best = loadBest(skill);
+        refit();
+      }
+    } else if (screen === "title") {
       if (/^[a-z]$/i.test(key)) skill = key.toUpperCase() + skill[1];
       else if (/^[1-9]$/.test(key)) skill = skill[0] + key;
       else if (key === "Enter") start();
       best = loadBest(skill);
     } else if (key.toUpperCase() === "M") {
-      // Spec 2.8 and 3: mute on every screen but the title, without changing the screen.
+      // Spec 2.8 and 3: mute on every screen but the start screen and the title, without changing the screen.
       muted = !muted;
       save(MUTE_KEY, muted ? MUTED : "off");
     } else if (screen === "ended") {
       if (key === "Enter" || key.toUpperCase() === "R") start();
-      else if (key === "Escape") {
-        best = loadBest(skill);
-        screen = "title";
-      }
+      else if (key === "Escape") showStart();
     } else if (key === "Escape" || key.toUpperCase() === "P") {
       screen = screen === "playing" ? "paused" : "playing";
     }
@@ -169,7 +210,22 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   let label = "";
   const show = (): void => {
     let text: string[];
-    if (screen === "title" || state === undefined || looks === undefined) {
+    if (screen === "start") {
+      // Spec 3.1: the frame scaled to fit the canvas and centred, on the background.
+      const frame = startFrame(canvas.width, canvas.height);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = START_BACKGROUND;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.setTransform(frame.scale, 0, 0, frame.scale, frame.x, frame.y);
+      drawStart(ctx, startLook(times, startMs));
+      ctx.restore();
+      text = [...START_LINES];
+    } else if (
+      screen === "title" ||
+      state === undefined ||
+      looks === undefined
+    ) {
       text = [
         TITLE,
         `Skill level: ${skill}`,
@@ -202,7 +258,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
           `Score: ${state.score}`,
           `Best: ${best}`,
           ...(newBest ? ["New best!"] : []),
-          "Enter or R to play again, Esc for the title",
+          "Enter or R to play again, Esc for the start screen",
         ];
         drawPanel(ctx, panel);
         text = panel;
@@ -251,6 +307,11 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   const frame = (now: number): void => {
     const elapsed = last === undefined ? 0 : Math.min(now - last, MAX_FRAME_MS);
     last = now;
+    // Spec 3.1: the start screen's time, from the first frame after it was shown.
+    if (screen === "start") {
+      startFrom ??= now;
+      startMs = now - startFrom;
+    }
     // Spec 4.3: no tick runs while paused.
     if (screen === "playing" && state !== undefined && looks !== undefined) {
       const before = state;
