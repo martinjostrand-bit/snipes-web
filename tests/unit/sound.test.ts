@@ -33,7 +33,7 @@ import * as view from "../../src/render/view";
 //   `drawnPositions`). It returns the names of the sounds to play, one entry for each sound,
 //   in any order: "vermazerShot", "mazeratShot" and "mazeratHit", and at most one of the beeps
 //   kept from version 1.0, "death", "nestDestroyed" and "hit". It does not change the states.
-// - `createSoundPlayer(audio, random)`: the sounds of the page's one audio context `audio`;
+// - `createSounds(audio, random)`: the sounds of the page's one audio context `audio`;
 //   returns `play(name)`, which plays the sound of that name at once (a name as `soundsFor`
 //   gives it). `random` is a source of numbers from 0 (inclusive) to 1 (exclusive), never the
 //   game's PRNG: each time one of the three sounds plays, its pitch factor (3.2) is
@@ -818,11 +818,11 @@ function played(
   return audio.sources.slice(from).filter((s) => s.started !== undefined);
 }
 
-function player(
+function makeSounds(
   audio: RecordingAudioContext,
   random: () => number,
 ): (name: string) => void {
-  const play = sound.createSoundPlayer(audio.audio, random);
+  const play = sound.createSounds(audio.audio, random);
   return (name: string) => play(name as Parameters<typeof play>[0]);
 }
 
@@ -880,7 +880,7 @@ describe("3.2 Sound: how the three sounds are made", () => {
       ] as const) {
         const audio = new RecordingAudioContext();
         audio.advance(now);
-        const play = player(audio, uniform(seed));
+        const play = makeSounds(audio, uniform(seed));
         const sources = played(audio, play, name);
         const r = pitchOf(name, sources);
         expect(r).toBeGreaterThanOrEqual(0.95);
@@ -1016,7 +1016,7 @@ describe("3.2 Sound: how the three sounds are made", () => {
 
   it("the three sounds go through one master gain of 0.6, connected to the output", () => {
     const audio = new RecordingAudioContext();
-    const play = player(audio, uniform(9));
+    const play = makeSounds(audio, uniform(9));
     const masters = new Set<RecordedNode>();
     for (const name of [...NAMES, ...NAMES]) {
       for (const source of played(audio, play, name)) {
@@ -1042,7 +1042,7 @@ describe("3.2 Sound: how the three sounds are made", () => {
     for (const name of NAMES) {
       const audio = new RecordingAudioContext();
       let value = 0;
-      const play = player(audio, () => value);
+      const play = makeSounds(audio, () => value);
       const low = pitchOf(name, played(audio, play, name));
       audio.advance(1);
       value = 0.999999;
@@ -1062,7 +1062,7 @@ describe("3.2 Sound: the pitch factor stays from 0.95 to 1.05", () => {
           name,
           played(
             audio,
-            player(audio, () => value),
+            makeSounds(audio, () => value),
             name,
           ),
         );
@@ -1078,7 +1078,7 @@ describe("3.2 Sound: the pitch factor stays from 0.95 to 1.05", () => {
 
   it("over many plays from a uniform source, every factor is in range and they spread over it", () => {
     const audio = new RecordingAudioContext();
-    const play = player(audio, uniform(23));
+    const play = makeSounds(audio, uniform(23));
     const factors: number[] = [];
     for (let i = 0; i < 300; i++) {
       const name = NAMES[i % NAMES.length];
@@ -1097,7 +1097,7 @@ describe("3.2 Sound: at most 4 mazeratShot and 6 mazeratHit sounds play at once"
   it("a 5th mazeratShot is skipped while the others play, and vermazerShot and mazeratHit still play", () => {
     const audio = new RecordingAudioContext();
     audio.advance(1);
-    const play = player(audio, uniform(5));
+    const play = makeSounds(audio, uniform(5));
     const results = [1, 2, 3, 4, 5].map(() =>
       plays(played(audio, play, "mazeratShot")),
     );
@@ -1110,7 +1110,7 @@ describe("3.2 Sound: at most 4 mazeratShot and 6 mazeratHit sounds play at once"
   it("a 7th mazeratHit is skipped while the others play, and vermazerShot and mazeratShot still play", () => {
     const audio = new RecordingAudioContext();
     audio.advance(1);
-    const play = player(audio, uniform(6));
+    const play = makeSounds(audio, uniform(6));
     const results = [1, 2, 3, 4, 5, 6, 7].map(() =>
       plays(played(audio, play, "mazeratHit")),
     );
@@ -1123,7 +1123,7 @@ describe("3.2 Sound: at most 4 mazeratShot and 6 mazeratHit sounds play at once"
   it("a mazeratShot plays again once others have stopped, 150 ms after they started", () => {
     const audio = new RecordingAudioContext();
     audio.advance(1);
-    const play = player(audio, uniform(7));
+    const play = makeSounds(audio, uniform(7));
     expect(plays(played(audio, play, "mazeratShot"))).toBe(true);
     expect(plays(played(audio, play, "mazeratShot"))).toBe(true);
     audio.advance(1.1);
@@ -1143,7 +1143,7 @@ describe("3.2 Sound: at most 4 mazeratShot and 6 mazeratHit sounds play at once"
   it("a mazeratHit is playing until its last source stops, 200 ms after it started", () => {
     const audio = new RecordingAudioContext();
     audio.advance(1);
-    const play = player(audio, uniform(8));
+    const play = makeSounds(audio, uniform(8));
     for (let i = 0; i < 6; i++) {
       expect(plays(played(audio, play, "mazeratHit"))).toBe(true);
     }
@@ -1160,7 +1160,7 @@ describe("3.2 Sound: at most 4 mazeratShot and 6 mazeratHit sounds play at once"
   it("vermazerShot and the beeps have no limit", () => {
     const audio = new RecordingAudioContext();
     audio.advance(1);
-    const play = player(audio, uniform(10));
+    const play = makeSounds(audio, uniform(10));
     for (const name of ["vermazerShot", "death", "nestDestroyed", "hit"]) {
       for (let i = 0; i < 10; i++) {
         expect(plays(played(audio, play, name)), `${name} ${i + 1}`).toBe(true);
@@ -1175,7 +1175,7 @@ describe("3.2 Sound: the beeps kept from version 1.0", () => {
       for (const value of [0, 0.999999]) {
         const audio = new RecordingAudioContext();
         audio.advance(3.5);
-        const play = player(audio, () => value);
+        const play = makeSounds(audio, () => value);
         const sources = played(audio, play, name);
         expect(sources).toHaveLength(1);
         const [tone] = sources;
