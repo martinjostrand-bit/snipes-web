@@ -16,7 +16,8 @@ import { describe, expect, it } from "vitest";
 // - In `src/`, no string or comment contains "hive" or "snipe", in any case, unless it speaks
 //   of the original: a comment line or string that mentions "original", the credit line's
 //   "Snipes (1982" or "SuperSet". The old storage prefix `snipes-web` names the old project,
-//   not a snipe, so it is left out of the check.
+//   not a snipe, and the word "sniper" (as a whole word, in any case) is the start screen's
+//   subtitle, "MUTANT SNIPER MAZE RATS" (1.1, 3.1), so both are left out of the check.
 // - The renamed modules exist: `nests.ts`, `mazerats.ts` and `vermazer.ts` in `src/core/`,
 //   in place of `hives.ts`, `snipes.ts` and `player.ts`.
 
@@ -105,7 +106,7 @@ const show = (found: readonly Found[]): string[] =>
 
 // A string or comment line that names a hive or a snipe without speaking of the original.
 function namesTheOld(found: Found): boolean {
-  const text = found.text.replace(/snipes-web/gi, "");
+  const text = found.text.replace(/snipes-web|\bsniper\b/gi, "");
   return OLD_IN_TEXT.test(text) && !SPEAKS_OF_THE_ORIGINAL.test(text);
 }
 
@@ -172,6 +173,13 @@ describe("1.1 Naming: names in src/", () => {
       namesTheOld(at('"A tribute to Snipes (1982, SuperSet Software)"')),
     ).toBe(false);
     expect(namesTheOld(at('"snipes-web.best."'))).toBe(false);
+    expect(namesTheOld(at('"MUTANT SNIPER MAZE RATS · v1.2.3"'))).toBe(false);
+    expect(namesTheOld(at("// the Mutant Sniper Maze Rats subtitle"))).toBe(
+      false,
+    );
+    expect(namesTheOld(at('"a sniper shoots a snipe"'))).toBe(true);
+    expect(namesTheOld(at('"SNIPERS"'))).toBe(true);
+    expect(namesTheOld(at('"SNIPES"'))).toBe(true);
     expect(namesTheOld(at("// the nest spawns a Mazerat"))).toBe(false);
   });
 });

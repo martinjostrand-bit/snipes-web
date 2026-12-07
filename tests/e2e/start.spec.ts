@@ -7,6 +7,7 @@ import {
   countColours,
   logoPixels,
   OPEN_MS,
+  STRAY_LOGO_PIXELS,
 } from "./canvas";
 import { quietSeeds } from "./game";
 import { openTitle, shown, startToTitle, waitFor, type Shown } from "./screens";
@@ -27,7 +28,8 @@ import { audioRenders, expectHeardMore, listen, play, quiet } from "./sound";
 // - Its time starts from 0 each time it is shown: each logo cell fades in over 250 ms from its
 //   own random time from 0 to 1,500 ms, so no cell is fully shown before 250 ms, and all are by
 //   1,750 ms. The logo's depth blocks (#123d1f) and arrow tiles (#0b2614) have colours nothing
-//   else has (canvas.ts: logoPixels).
+//   else has (canvas.ts: logoPixels), apart from a few anti-aliased pixels of fading head cells
+//   (canvas.ts: STRAY_LOGO_PIXELS).
 // - The title it leads to shows the skill level last shown on the page (3).
 //
 // Tests that need the start screen's time run the page on Playwright's fake clock (canvas.ts),
@@ -251,9 +253,10 @@ test.describe("3.1 Start screen: the page opens on it", () => {
     const errors = await openOnClock(page, "/");
     await page.clock.runFor(100);
     expect(await canvasLabel(page)).toBe(START_LABEL);
-    expect(await logoPixels(page), "a logo cell was fully shown at once").toBe(
-      0,
-    );
+    expect(
+      await logoPixels(page),
+      "a logo cell was fully shown at once",
+    ).toBeLessThanOrEqual(STRAY_LOGO_PIXELS);
     const [border, arrows, body] = await countColours(page, [
       "#3a5bd9",
       "#8dffa6",
@@ -428,11 +431,19 @@ test.describe("3.1 Start screen / 2.8 Controls: keys on the start screen", () =>
     const errors = await openTitle(page, "/?won=1");
     await page.keyboard.press("Enter");
     expect((await waitFor(page, "won")).newBest).toBe(true);
-    // Enter held on the won screen plays again; Space held there does nothing.
+    // Enter held on the won screen plays again; Space held there does nothing. The new game
+    // is won on its first tick, in a later frame, with no new best: only the won screen of
+    // that game has both (the playing screen's label has no new best either).
     await page.keyboard.down("Enter");
     await expect
-      .poll(async () => (await shown(page)).newBest, { timeout: 10_000 })
-      .toBe(false);
+      .poll(
+        async () => {
+          const now = await shown(page);
+          return now.screen === "won" && !now.newBest;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
     await page.keyboard.down("Space");
     expect((await shown(page)).screen).toBe("won");
     // Esc, with both still held, goes to the start screen; their auto-repeats do nothing there.
@@ -508,9 +519,10 @@ test.describe("3 / 3.1 Start screen: Esc on the won screen returns to it", () =>
 
     const start = await pressOnClock(page, "Escape");
     expect(start.screen, start.label).toBe("start");
-    expect(await logoPixels(page), "a logo cell was fully shown at once").toBe(
-      0,
-    );
+    expect(
+      await logoPixels(page),
+      "a logo cell was fully shown at once",
+    ).toBeLessThanOrEqual(STRAY_LOGO_PIXELS);
     await page.clock.runFor(2000);
     expect(await logoPixels(page)).toBe(full);
     expect((await pressOnClock(page, "Space")).screen).toBe("title");

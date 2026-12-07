@@ -245,6 +245,13 @@ export async function logoPixels(page: Page): Promise<number> {
   return depth + tiles;
 }
 
+// How many logoPixels may still show while no logo cell is fully shown. #123d1f is almost
+// exactly a head's #3ddc5a at about 25 % opacity over #05070d, so a few anti-aliased pixels at
+// the edge of a fading head cell can round to it exactly. A logo cell fully shown has far more:
+// what its own tile or head and its neighbours' leave of its 13 x 13 depth block is still
+// about 50 reference pixels, over 100 canvas pixels in the tests' 1280 x 720 window.
+export const STRAY_LOGO_PIXELS = 20;
+
 // The floor: the most common pixel of the view below the HUD row of `top` pixels. Corridors
 // are 15 x 11 open cells (2.10), so most of the view is floor.
 export function floorPixel(page: Page, top: number): Promise<number> {
