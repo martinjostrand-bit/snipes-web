@@ -2,6 +2,14 @@
 
 Each release covers one milestone (spec 5.5 and 9). Versions follow semantic versioning.
 
+## 1.1.0 – 2026-12-07 – M6 New name, start screen, shots and sound
+
+- The game is now called Vermaze 82: you play the Vermazer and shoot the Mazerats and the nests that spawn them. The page title, the title screen and the HUD use the new names. The best scores, skill level and mute stored by 1.0 are not carried over.
+- The page opens on an animated start screen: the VERMAZE logo, made of Mazerat heads and arrows, fades in cell by cell, with the Vermazer glancing at two Mazerats under it and the version shown. Space or Enter goes on to the title, and Esc on the won and game-over screens comes back to it.
+- New shots: the Vermazer's shots alternate between a light blue snowflake and a yellow circle, and a Mazerat's shot is its arrow, pointing the way it flies. `?preview=sprites` shows them too.
+- New sounds, made in the browser with no audio files: a zap for the Vermazer's shot, a buzz for each Mazerat's shot and a crunch for each Mazerat or ghost killed, each with a slightly random pitch. Mazerats' shots and kills are heard only when they are in view, and at most 4 and 6 of them at once. The beeps for a death, a nest destroyed and a nest hit stay. Open the page with `?preview=sounds` and press 1, 2 or 3 to hear the new sounds.
+- Released under the MIT License, with a "License & credits" section in the README.
+
 ## 1.0.0 – 2026-12-02 – M5 Options and polish
 
 - The skill letter now switches the original's four features on or off: A to C have none, Z has all of them.

@@ -2,7 +2,7 @@ import { advance, TICK_MS } from "./core/loop";
 import { isSkill } from "./core/skill";
 import { createGame, type GameState } from "./core/state";
 import { inputFromKeys } from "./input/keyboard";
-import { beepFor, play } from "./render/sound";
+import { createSounds, soundsFor, type Sound } from "./render/sound";
 import { startLooks, tickLooks, type Looks } from "./render/sprites";
 import {
   drawStart,
@@ -103,6 +103,28 @@ function fit(canvas: HTMLCanvasElement, start: boolean): void {
   size(width, height, Math.max(1, scale));
 }
 
+// Spec 3.2: the page's one audio context, made on the first key press that the browser lets
+// start sound, and the function that plays its sounds; none without Web Audio. Browsers let
+// a page start sound only on a key press that counts as interacting with it, which Esc does
+// not. If Web Audio is missing or fails, the page runs silently.
+let audio: AudioContext | undefined;
+let playSound: ((sound: Sound) => void) | undefined;
+function startAudio(): void {
+  if (typeof window.AudioContext !== "function") return;
+  if ("userActivation" in navigator && !navigator.userActivation.isActive) {
+    return;
+  }
+  try {
+    if (audio === undefined) {
+      audio = new AudioContext();
+      playSound = createSounds(audio, Math.random);
+    }
+    if (audio.state === "suspended") audio.resume().catch(() => undefined);
+  } catch {
+    // No sound.
+  }
+}
+
 const canvas = document.querySelector<HTMLCanvasElement>("#screen");
 const ctx = canvas?.getContext("2d");
 
@@ -117,6 +139,20 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   window.addEventListener("resize", () => fit(canvas, false));
   drawPreview(ctx);
   canvas.setAttribute("aria-label", "Sprite preview");
+} else if (canvas && ctx && params.get("preview") === "sounds") {
+  // Spec 4.3: the sound preview, instead of the game: 1, 2 and 3 play the three sounds, on a key
+  // press and not its auto-repeat, whatever the stored mute.
+  const sounds: Sound[] = ["vermazerShot", "mazeratShot", "mazeratHit"];
+  const lines = sounds.map((sound, i) => `${i + 1} ${sound}`);
+  fit(canvas, false);
+  window.addEventListener("resize", () => fit(canvas, false));
+  drawTitle(ctx, lines);
+  canvas.setAttribute("aria-label", lines.join("; "));
+  window.addEventListener("keydown", (e) => {
+    startAudio();
+    const sound = sounds[["1", "2", "3"].indexOf(e.key)];
+    if (!e.repeat && sound !== undefined) playSound?.(sound);
+  });
 } else if (canvas && ctx) {
   const seed = seedFrom(params.get("seed"));
   // Spec 4.3: for tests, `?won=1` starts every game with no nests and no Mazerats.
@@ -135,9 +171,6 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   let carriedMs = 0;
   // Spec 3: sound starts muted only when storage holds the game's own muted value.
   let muted = load(MUTE_KEY) === MUTED;
-  // Spec 3: the Web Audio context, made on the first key press that may start sound; none
-  // without Web Audio.
-  let audio: AudioContext | undefined;
   // Spec 3.1: the start screen's random times, the frame time its time counts from (none
   // before its first frame) and its time in ms.
   let times: StartTimes = startTimes(Math.random);
@@ -272,21 +305,6 @@ if (canvas && ctx && params.get("preview") === "sprites") {
 
   let last: number | undefined;
 
-  // Browsers let a page start sound only on a key press that counts as interacting with it,
-  // which Esc does not. Spec 3: if Web Audio is missing or fails, the game runs silently.
-  const startAudio = (): void => {
-    if (typeof window.AudioContext !== "function") return;
-    if ("userActivation" in navigator && !navigator.userActivation.isActive) {
-      return;
-    }
-    try {
-      audio ??= new AudioContext();
-      if (audio.state === "suspended") audio.resume().catch(() => undefined);
-    } catch {
-      // No sound.
-    }
-  };
-
   // Spec 2.8: the keys held, by KeyboardEvent.code.
   const held = new Set<string>();
   window.addEventListener("keydown", (e) => {
@@ -323,9 +341,11 @@ if (canvas && ctx && params.get("preview") === "sprites") {
         elapsed,
       ));
       for (const s of ticked) looks = tickLooks(looks, s);
-      const beep = beepFor(before, state);
-      if (beep !== undefined && audio !== undefined && !muted) {
-        play(audio, beep);
+      // Spec 3.2: the sounds for what happened in the frame's ticks, unless muted.
+      if (playSound !== undefined && !muted) {
+        for (const sound of soundsFor(before, ticked, carriedMs / TICK_MS)) {
+          playSound(sound);
+        }
       }
       if (state.cleared || state.gameOver) end(state.score);
     }
