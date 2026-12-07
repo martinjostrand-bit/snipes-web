@@ -129,7 +129,7 @@ export interface GameState {
   readonly respawn: number;
   /** Spec 2.7: the score, which never goes down. */
   readonly score: number;
-  /** Spec 3: the Mazerats and ghosts killed so far, by any shot, for the hit beep. */
+  /** Spec 3.2: the Mazerats and ghosts killed so far, by any shot, for the sounds. */
   readonly enemiesKilled: number;
   /** Spec 2.7: no nest and no enemy is left, which wins the game. */
   readonly cleared: boolean;
