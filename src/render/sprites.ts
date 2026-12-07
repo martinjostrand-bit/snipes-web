@@ -40,7 +40,8 @@ const MOUTH_TICKS = 9;
 
 type Pair = readonly [number, number];
 
-function box(
+// A rectangle filled in `colour`, with rounded corners of radius `r`.
+export function box(
   ctx: CanvasRenderingContext2D,
   colour: string,
   x: number,
@@ -55,7 +56,8 @@ function box(
   ctx.fill();
 }
 
-function polygon(
+// A polygon filled in `colour`.
+export function polygon(
   ctx: CanvasRenderingContext2D,
   colour: string,
   [x0, y0]: Pair,
@@ -182,9 +184,15 @@ function drawArrow(
   // The head's scale: its 100 reference units across fill 2 cells.
   ctx.scale((2 * CELL_PX) / 100, (2 * CELL_PX) / 100);
   ctx.translate(-124, -45);
+  drawArrowShapes(ctx);
+  ctx.restore();
+}
+
+// Spec 3: the Mazerat's arrow pointing right, in the head's reference frame, centred on
+// (124, 45).
+export function drawArrowShapes(ctx: CanvasRenderingContext2D): void {
   box(ctx, ARROW, 104, 42, 20, 6);
   polygon(ctx, ARROW, [120, 32], [144, 45], [120, 58], [126, 45]);
-  ctx.restore();
 }
 
 // Spec 3: a ghost over its 2 x 2 cells: the Mazerat's head without the arrow, its mouth shut.
