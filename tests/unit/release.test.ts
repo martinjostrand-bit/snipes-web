@@ -7,8 +7,13 @@ import { describe, expect, it } from "vitest";
 // version's section to `CHANGELOG.md`. The newest release comes first there, as a section whose
 // heading starts `## <version>` and names its milestone, such as
 // `## 0.5.0 – 2026-11-24 – M4 Game flow`, followed by its list of changes.
+//
+// Spec 9.1 WP 23: M6 bumps the version to 1.1.0, whose section then comes first. The tests of
+// the 1.0.0 release keep checking the 1.0.0 section's contents, but no longer that it is first
+// or that `package.json` holds 1.0.0.
 
 const RELEASE = "1.0.0";
+const M6_RELEASE = "1.1.0";
 
 function packageVersion(): string {
   const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
@@ -28,14 +33,11 @@ function changelogSections(): { heading: string; body: string[] }[] {
 }
 
 describe("5.5 Versioning: release 1.0.0 after M5", () => {
-  it("sets package.json version to 1.0.0", () => {
-    expect(packageVersion()).toBe(RELEASE);
-  });
-
-  it("puts the 1.0.0 section first in CHANGELOG.md, naming M5", () => {
-    const [newest] = changelogSections();
-    expect(newest?.heading).toMatch(/^## 1\.0\.0[\s–-]/);
-    expect(newest?.heading).toMatch(/\bM5\b/);
+  it("has a 1.0.0 section in CHANGELOG.md, naming M5", () => {
+    const release = changelogSections().find((s) =>
+      /^## 1\.0\.0[\s–-]/.test(s.heading),
+    );
+    expect(release?.heading).toMatch(/\bM5\b/);
   });
 
   it("lists the release's changes in its section", () => {
@@ -82,10 +84,6 @@ describe("5.5 Versioning: WP 16b ships in 1.0.0", () => {
   const release = () =>
     changelogSections().find((s) => s.heading.startsWith(`## ${RELEASE} `));
 
-  it("keeps package.json version at 1.0.0", () => {
-    expect(packageVersion()).toBe(RELEASE);
-  });
-
   it("dates the 1.0.0 section on or after 2026-11-26", () => {
     const date = /\b(\d{4}-\d{2}-\d{2})\b/.exec(release()?.heading ?? "")?.[1];
     expect(date).toBeDefined();
@@ -112,10 +110,6 @@ describe("5.5 Versioning: WP 16c ships in 1.0.0", () => {
       changelogSections().find((s) => s.heading.startsWith(`## ${RELEASE} `))
         ?.body ?? []
     ).filter((line) => /^- \S/.test(line));
-
-  it("keeps package.json version at 1.0.0", () => {
-    expect(packageVersion()).toBe(RELEASE);
-  });
 
   it("dates the 1.0.0 section on or after 2026-11-30", () => {
     const heading =
@@ -165,5 +159,47 @@ describe("5.5 Versioning: WP 11c ships in 1.0.0", () => {
           /\b(sprites?|redrawn|eyebrows?)\b/i.test(line),
       ),
     ).toBe(true);
+  });
+});
+
+// Spec 5.5, 9 and 9.1 WP 23: the release of M6. WP 23, the last work package of M6, bumps the
+// version to 1.1.0 in `package.json` and adds a `CHANGELOG.md` section for 1.1.0 naming M6,
+// first in the file, before the 1.0.0 section and the earlier releases.
+describe("5.5 Versioning: release 1.1.0 after M6", () => {
+  it("sets package.json version to 1.1.0", () => {
+    expect(packageVersion()).toBe(M6_RELEASE);
+  });
+
+  it("puts the 1.1.0 section first in CHANGELOG.md, naming M6", () => {
+    const [newest] = changelogSections();
+    expect(newest?.heading).toMatch(/^## 1\.1\.0[\s–-]/);
+    expect(newest?.heading).toMatch(/\bM6\b/);
+  });
+
+  it("lists the release's changes in its section", () => {
+    const release = changelogSections().find((s) =>
+      s.heading.startsWith(`## ${M6_RELEASE} `),
+    );
+    const items = (release?.body ?? []).filter((line) => /^- \S/.test(line));
+    expect(items.length).toBeGreaterThan(0);
+  });
+
+  it("has one section for 1.1.0, then the 1.0.0 section and the earlier releases after it, in order", () => {
+    const headings = changelogSections().map((s) => s.heading);
+    expect(
+      headings.filter((h) => h.startsWith(`## ${M6_RELEASE}`)),
+    ).toHaveLength(1);
+    const order = [
+      M6_RELEASE,
+      RELEASE,
+      "0.5.0",
+      "0.4.0",
+      "0.3.0",
+      "0.2.0",
+      "0.1.0",
+    ].map((v) => headings.findIndex((h) => h.startsWith(`## ${v} `)));
+    expect(order[0]).toBe(0);
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 });

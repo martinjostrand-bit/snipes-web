@@ -23,9 +23,10 @@ import * as view from "../../src/render/view";
 //   on tick T from A to B is drawn at A + (B - A) * min(1, (k - T + alpha) / 5) on tick k >= T.
 //   A new ghost appears in place, without sliding, until its first step; a ghost that stays put
 //   is drawn where it is; across a maze edge a ghost slides the short way.
-// - `beepFor(before, after)` in src/render/sound.ts (WP 14) gives the beep for what happened
-//   from one state to the next. Killing a ghost plays the hit beep, the one a Mazerat killed
-//   plays; a burst plays the death beep, the one the Vermazer's death by a Mazerat's shot plays (3).
+// - `soundsFor(before, ticked, alpha)` in src/render/sound.ts (WP 23, see
+//   tests/unit/sound.test.ts) gives the sounds for the ticks of a frame. Killing a ghost in the
+//   view plays mazeratHit, as a Mazerat killed does; a burst plays the death beep, as the
+//   Vermazer's death by a Mazerat's shot does, and no mazeratHit (3.2).
 //
 // Ghosts are made as in tests/unit/ghosts.test.ts: a Mazerat going right is hit on its spear
 // half (its right half), which leaves a ghost on its left half at D1.
@@ -328,54 +329,59 @@ describe("3 Presentation: Motion — a ghost appears in place and slides evenly 
   });
 });
 
-describe("3 Presentation: Sound — ghosts", () => {
+describe("3.2 Sound — ghosts", () => {
   const PL = { x: 100, y: 100 };
+  // With the Vermazer here, the view is x 102 to 182 and y 120 to 164, with G in it (3.2).
+  const NEAR_G = { x: 140, y: 140 };
 
-  // The beep for a Mazerat killed by the Vermazer's shot on its face half.
-  function mazeratKilled() {
-    const before = arena({
-      mazerats: [mazerat(G, RIGHT)],
-      shots: [shot(G, DOWN)],
-    });
-    const after = step(before, NO_INPUT);
-    expect(after.mazerats).toEqual([]);
-    return sound.beepFor(before, after);
+  // The sounds for one tick from `before` to `after`.
+  function sounds(before: GameState, after: GameState): string[] {
+    return [...sound.soundsFor(before, [after], 0)].sort();
   }
 
-  // The beep for the Vermazer killed by a Mazerat's shot.
-  function vermazerShot() {
+  it("killing a ghost in the view with the Vermazer's shot plays mazeratHit, as killing a Mazerat does", () => {
     const before = arena({
-      vermazer: PL,
-      mazeratShots: [shot({ x: PL.x + 1, y: PL.y + 1 }, RIGHT)],
-    });
-    const after = step(before, NO_INPUT);
-    expect(after.lives).toBe(before.lives - 1);
-    return sound.beepFor(before, after);
-  }
-
-  it("killing a ghost with the Vermazer's shot plays the hit beep", () => {
-    const before = arena({
+      vermazer: NEAR_G,
       ghosts: [readyGhost(G, UP, true)],
       shots: [shot(G, DOWN)],
     });
     const after = step(before, NO_INPUT);
     expect(after.ghosts).toEqual([]);
-    const hit = mazeratKilled();
-    expect(hit).toBeDefined();
-    expect(sound.beepFor(before, after)).toEqual(hit);
+    expect(sounds(before, after)).toEqual(["mazeratHit"]);
+    // A Mazerat killed by the Vermazer's shot on its face half, in the same place.
+    const mazeratBefore = arena({
+      vermazer: NEAR_G,
+      mazerats: [mazerat(G, RIGHT)],
+      shots: [shot(G, DOWN)],
+    });
+    const mazeratAfter = step(mazeratBefore, NO_INPUT);
+    expect(mazeratAfter.mazerats).toEqual([]);
+    expect(sounds(mazeratBefore, mazeratAfter)).toEqual(["mazeratHit"]);
   });
 
-  it("killing a ghost with a Mazerat's shot plays the hit beep too", () => {
+  it("killing a ghost in the view with a Mazerat's shot plays mazeratHit too", () => {
     const before = arena({
+      vermazer: NEAR_G,
       ghosts: [readyGhost(G, UP, true)],
       mazeratShots: [shot(G, DOWN)],
     });
     const after = step(before, NO_INPUT);
     expect(after.ghosts).toEqual([]);
-    expect(sound.beepFor(before, after)).toEqual(mazeratKilled());
+    expect(sounds(before, after)).toEqual(["mazeratHit"]);
   });
 
-  it("a burst plays the death beep", () => {
+  it("killing a ghost outside the view plays nothing", () => {
+    // The Vermazer at (20, 20): the view is x 302 to 62 and y 0 to 44, without G.
+    const before = arena({
+      ghosts: [readyGhost(G, UP, true)],
+      shots: [shot(G, DOWN)],
+    });
+    const after = step(before, NO_INPUT);
+    expect(after.ghosts).toEqual([]);
+    expect(sounds(before, after)).toEqual([]);
+  });
+
+  it("a burst plays the death beep, as the Vermazer's death by a Mazerat's shot does, and no mazeratHit", () => {
     // Down-right of the ghost and next to it, the Vermazer blocks its diagonal step, so the
     // ghost draws its burst chance, 1/64 at F1 (2.4, 2.6): PRNG seeds are tried until it bursts.
     let before: GameState | undefined;
@@ -396,8 +402,14 @@ describe("3 Presentation: Sound — ghosts", () => {
     if (before === undefined || after === undefined) {
       throw new Error("No ghost burst");
     }
-    const death = vermazerShot();
-    expect(death).toBeDefined();
-    expect(sound.beepFor(before, after)).toEqual(death);
+    expect(sounds(before, after)).toEqual(["death"]);
+    // The Vermazer killed by a Mazerat's shot.
+    const shotBefore = arena({
+      vermazer: PL,
+      mazeratShots: [shot({ x: PL.x + 1, y: PL.y + 1 }, RIGHT)],
+    });
+    const shotAfter = step(shotBefore, NO_INPUT);
+    expect(shotAfter.lives).toBe(shotBefore.lives - 1);
+    expect(sounds(shotBefore, shotAfter)).toEqual(["death"]);
   });
 });
