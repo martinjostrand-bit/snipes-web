@@ -19,6 +19,7 @@ import {
   drawPanel,
   drawPreview,
   drawTitle,
+  nestExplosions,
   VIEW_COLS,
   VIEW_ROWS,
 } from "./render/view";
@@ -140,9 +141,14 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   drawPreview(ctx);
   canvas.setAttribute("aria-label", "Sprite preview");
 } else if (canvas && ctx && params.get("preview") === "sounds") {
-  // Spec 4.3: the sound preview, instead of the game: 1, 2 and 3 play the three sounds, on a key
-  // press and not its auto-repeat, whatever the stored mute.
-  const sounds: Sound[] = ["vermazerShot", "mazeratShot", "mazeratHit"];
+  // Spec 4.3: the sound preview, instead of the game: 1, 2, 3 and 4 play the four sounds, on a
+  // key press and not its auto-repeat, whatever the stored mute.
+  const sounds: Sound[] = [
+    "vermazerShot",
+    "mazeratShot",
+    "mazeratHit",
+    "nestExplosion",
+  ];
   const lines = sounds.map((sound, i) => `${i + 1} ${sound}`);
   fit(canvas, false);
   window.addEventListener("resize", () => fit(canvas, false));
@@ -150,7 +156,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   canvas.setAttribute("aria-label", lines.join("; "));
   window.addEventListener("keydown", (e) => {
     startAudio();
-    const sound = sounds[["1", "2", "3"].indexOf(e.key)];
+    const sound = sounds[["1", "2", "3", "4"].indexOf(e.key)];
     if (!e.repeat && sound !== undefined) playSound?.(sound);
   });
 } else if (canvas && ctx) {
@@ -169,6 +175,11 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   // Spec 3: how the sprites look, changed once per tick that runs.
   let looks: Looks | undefined;
   let carriedMs = 0;
+  // Spec 3: the nest explosions of this game, each centre in maze cells and the frame time it
+  // began at, and the time of the last frame. They run on whatever the screen shows, until the
+  // game is left or a new one starts.
+  let explosions: { x: number; y: number; from: number }[] = [];
+  let last: number | undefined;
   // Spec 3: sound starts muted only when storage holds the game's own muted value.
   let muted = load(MUTE_KEY) === MUTED;
   // Spec 3.1: the start screen's random times, the frame time its time counts from (none
@@ -188,6 +199,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     times = startTimes(Math.random);
     startFrom = undefined;
     startMs = 0;
+    explosions = [];
     refit();
   };
 
@@ -201,6 +213,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     state = wonAtOnce ? { ...game, nests: [] } : game;
     looks = startLooks(gameSeed);
     carriedMs = 0;
+    explosions = [];
     screen = "playing";
   };
 
@@ -270,7 +283,14 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       drawTitle(ctx, text);
     } else {
       // Spec 3: drawn the fraction of a tick after the last step that has passed since it.
-      drawGame(ctx, state, carriedMs / TICK_MS, looks);
+      const now = last ?? 0;
+      drawGame(
+        ctx,
+        state,
+        carriedMs / TICK_MS,
+        looks,
+        explosions.map(({ x, y, from }) => ({ x, y, ms: now - from })),
+      );
       const hud = [
         `Score: ${state.score}`,
         `Lives: ${state.lives}`,
@@ -302,8 +322,6 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       canvas.setAttribute("aria-label", label);
     }
   };
-
-  let last: number | undefined;
 
   // Spec 2.8: the keys held, by KeyboardEvent.code.
   const held = new Set<string>();
@@ -341,6 +359,11 @@ if (canvas && ctx && params.get("preview") === "sprites") {
         elapsed,
       ));
       for (const s of ticked) looks = tickLooks(looks, s);
+      // Spec 3: a nest destroyed in these ticks explodes from this frame, the first drawn
+      // after them.
+      for (const centre of nestExplosions(before, state)) {
+        explosions.push({ ...centre, from: now });
+      }
       // Spec 3.2: the sounds for what happened in the frame's ticks, unless muted.
       if (playSound !== undefined && !muted) {
         for (const sound of soundsFor(before, ticked, carriedMs / TICK_MS)) {

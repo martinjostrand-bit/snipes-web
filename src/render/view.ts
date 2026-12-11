@@ -86,12 +86,14 @@ export function drawnPositions(
 // Spec 3: draws the part of the maze around the Vermazer's drawn position, below the HUD row,
 // with the Vermazer in the middle, `alpha` of a tick after `state` (see drawnPositions). One
 // maze cell is one square character cell on the canvas. The Vermazer, Mazerats and ghosts are
-// drawn with their `looks` (sprites.ts), given the same `state`.
+// drawn with their `looks` (sprites.ts), given the same `state`. Each of the nest `explosions`
+// running, its centre in maze cells and its time in ms, is drawn over the nests.
 export function drawGame(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   alpha: number,
   looks: Looks,
+  explosions: readonly { x: number; y: number; ms: number }[] = [],
 ): void {
   const { maze } = state;
   const drawn = drawnPositions(state, alpha);
@@ -120,6 +122,14 @@ export function drawGame(
   };
   for (const nest of state.nests) {
     place(nest, NEST_SIZE, NEST_SIZE, () => drawNest(ctx, nest));
+  }
+  for (const { x, y, ms } of explosions) {
+    const corner = { x: x - EXPLOSION_REACH, y: y - EXPLOSION_REACH };
+    place(corner, 2 * EXPLOSION_REACH, 2 * EXPLOSION_REACH, () => {
+      ctx.translate(EXPLOSION_REACH * CELL_PX, EXPLOSION_REACH * CELL_PX);
+      ctx.scale(CELL_PX, CELL_PX);
+      drawExplosion(ctx, ms);
+    });
   }
   state.mazerats.forEach((mazerat, i) => {
     place(drawn.mazerats[i], MAZERAT_W, MAZERAT_H, () =>
@@ -301,6 +311,58 @@ function drawNest(ctx: CanvasRenderingContext2D, nest: Nest): void {
   ctx.stroke();
   if (Math.floor(nest.wait / 8) % 2 !== 0) ctx.globalAlpha = 0.35;
   disc(ctx, 32, 32, 12, colour);
+}
+
+// Spec 3: how far from its centre, in cells, an explosion reaches at most: its shards, 4.5 cells
+// out, with half their diagonal.
+const EXPLOSION_REACH = 5;
+const EXPLOSION_MS = 600;
+const FLASH_MS = 150;
+const FLASH = "#e8eef5";
+
+// Spec 3: the centres, in maze cells, of the nests of `before` that are gone in `after`: the
+// explosions that the ticks from one to the other start. Nests do not move, so a nest is known
+// by its place.
+export function nestExplosions(before: GameState, after: GameState): Point[] {
+  return before.nests
+    .filter((a) => !after.nests.some((b) => b.x === a.x && b.y === a.y))
+    .map((nest) => ({ x: nest.x + NEST_SIZE / 2, y: nest.y + NEST_SIZE / 2 }));
+}
+
+// Spec 3: a nest explosion `ms` milliseconds after it began, centred on (0, 0), one unit a
+// cell: a ring, 8 shards heading out and, for the first 150 ms, a flash. Nothing from 600 ms.
+export function drawExplosion(ctx: CanvasRenderingContext2D, ms: number): void {
+  if (ms >= EXPLOSION_MS) return;
+  const u = ms / EXPLOSION_MS;
+  const out = 1 - (1 - u) ** 2;
+  ctx.save();
+  ctx.globalAlpha = 1 - u;
+  ctx.strokeStyle = NEST_STAGES[3];
+  ctx.lineWidth = 0.25;
+  ctx.beginPath();
+  ctx.arc(0, 0, 1 + 3 * out, 0, 2 * Math.PI);
+  ctx.stroke();
+  // The shards take the nest colour stages backwards, one every 100 ms.
+  ctx.globalAlpha = ms < 400 ? 1 : (EXPLOSION_MS - ms) / 200;
+  ctx.fillStyle = NEST_STAGES[3 - (Math.floor(ms / 100) % 4)];
+  const distance = 1 + 3.5 * out;
+  ctx.beginPath();
+  for (let k = 0; k < 8; k++) {
+    const heading = (k * Math.PI) / 4;
+    // Clockwise on screen for the straight directions, anticlockwise for the diagonals.
+    const turn = 2 * Math.PI * u * (k % 2 === 0 ? 1 : -1);
+    ctx.save();
+    ctx.translate(distance * Math.cos(heading), distance * Math.sin(heading));
+    ctx.rotate(turn);
+    ctx.roundRect(-0.25, -0.25, 0.5, 0.5, 0.08);
+    ctx.restore();
+  }
+  ctx.fill();
+  if (ms < FLASH_MS) {
+    ctx.globalAlpha = 1;
+    disc(ctx, 0, 0, 1.5 * (1 - ms / FLASH_MS), FLASH);
+  }
+  ctx.restore();
 }
 
 // Spec 3: the HUD, one line of `text` in the row above the view.
