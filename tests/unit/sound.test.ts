@@ -21,7 +21,7 @@ import {
 import * as sound from "../../src/render/sound";
 import * as view from "../../src/render/view";
 
-// Spec 3.2 and 9.1 WP 23: which sounds play, and how they are made.
+// Spec 3.2 and 9.1 WP 23 and WP 24: which sounds play, and how they are made.
 //
 // The sounds are chosen and made by plain functions in src/render/sound.ts:
 //
@@ -31,12 +31,13 @@ import * as view from "../../src/render/view";
 //   ran), and `alpha` the fraction of a tick after the last of them at which the frame is drawn
 //   (`carriedMs / TICK_MS`), which places the view by the Vermazer's drawn position (3,
 //   `drawnPositions`). It returns the names of the sounds to play, one entry for each sound,
-//   in any order: "vermazerShot", "mazeratShot" and "mazeratHit", and at most one of the beeps
-//   kept from version 1.0, "death", "nestDestroyed" and "hit". It does not change the states.
+//   in any order: "vermazerShot", "mazeratShot", "mazeratHit" and "nestExplosion", and at most
+//   one of the beeps kept from version 1.0, "death" and "hit" (WP 24: the nest-destroyed beep
+//   is gone, and nestExplosion plays in its place). It does not change the states.
 // - `createSounds(audio, random)`: the sounds of the page's one audio context `audio`;
 //   returns `play(name)`, which plays the sound of that name at once (a name as `soundsFor`
 //   gives it). `random` is a source of numbers from 0 (inclusive) to 1 (exclusive), never the
-//   game's PRNG: each time one of the three sounds plays, its pitch factor (3.2) is
+//   game's PRNG: each time one of the four sounds plays, its pitch factor (3.2) is
 //   0.95 + 0.1 * u for a number u that `random` gives then. (It may also use `random` for
 //   other things, such as the noise.) The nodes are made with the context's factory
 //   methods (`createOscillator`, `createBufferSource`, `createBuffer`, `createGain`,
@@ -619,7 +620,7 @@ describe("3.2 Sound: the beeps kept from version 1.0, in their order", () => {
     }
   });
 
-  it("the nest-destroyed beep, not the hit beep, when a nest was destroyed, also with another nest hit", () => {
+  it("nestExplosion, and no beep, when a nest was destroyed, also with another nest hit (WP 24: no nest-destroyed beep, and the hit beep only when no nest was destroyed)", () => {
     const destroyed = oneTick(
       arena({
         nests: [...FAR_NESTS, nest(200, 200, 19)],
@@ -628,7 +629,7 @@ describe("3.2 Sound: the beeps kept from version 1.0, in their order", () => {
     );
     expect(destroyed.ticked[0].nests).toHaveLength(2);
     expect(tally(destroyed.before, destroyed.ticked)).toEqual({
-      nestDestroyed: 1,
+      nestExplosion: 1,
     });
     const both = oneTick(
       arena({
@@ -637,10 +638,10 @@ describe("3.2 Sound: the beeps kept from version 1.0, in their order", () => {
       }),
     );
     expect(both.ticked[0].nests).toHaveLength(3);
-    expect(tally(both.before, both.ticked)).toEqual({ nestDestroyed: 1 });
+    expect(tally(both.before, both.ticked)).toEqual({ nestExplosion: 1 });
   });
 
-  it("the death beep, not the others, when the Vermazer died, also with a nest destroyed and another hit", () => {
+  it("the death beep, not the hit beep, when the Vermazer died, also with a nest destroyed and another hit; the destroyed nest still plays nestExplosion (WP 24)", () => {
     const { before, ticked } = oneTick(
       arena({
         nests: [...FAR_NESTS, nest(200, 200, 19), nest(120, 110)],
@@ -649,7 +650,7 @@ describe("3.2 Sound: the beeps kept from version 1.0, in their order", () => {
     );
     expect(ticked[0].lives).toBe(before.lives - 1);
     expect(ticked[0].nests).toHaveLength(3);
-    expect(tally(before, ticked)).toEqual({ death: 1 });
+    expect(tally(before, ticked)).toEqual({ death: 1, nestExplosion: 1 });
   });
 
   it("the death beep for the last life too", () => {
@@ -674,7 +675,7 @@ describe("3.2 Sound: the beeps kept from version 1.0, in their order", () => {
     expect(tally(before, ticked.slice(0, 1))).toEqual({ hit: 1 });
   });
 
-  it("the beep plays alongside the other sounds: a shot fired and a nest hit, a Mazerat killed and a nest destroyed", () => {
+  it("the beep plays alongside the other sounds: a shot fired and a nest hit; a Mazerat killed and a nest destroyed play mazeratHit and nestExplosion (WP 24)", () => {
     const hit = oneTick(
       arena({
         nests: [...FAR_NESTS, nest(200, 200)],
@@ -692,7 +693,7 @@ describe("3.2 Sound: the beeps kept from version 1.0, in their order", () => {
     );
     expect(tally(destroyed.before, destroyed.ticked)).toEqual({
       mazeratHit: 1,
-      nestDestroyed: 1,
+      nestExplosion: 1,
     });
   });
 });
@@ -716,8 +717,11 @@ interface Layer {
   readonly delay?: number;
 }
 
-// Spec 3.2, the table of the three sounds.
-const SOUNDS: Record<"vermazerShot" | "mazeratShot" | "mazeratHit", Layer[]> = {
+// Spec 3.2, the table of the four sounds.
+const SOUNDS: Record<
+  "vermazerShot" | "mazeratShot" | "mazeratHit" | "nestExplosion",
+  Layer[]
+> = {
   vermazerShot: [
     { source: "square", f0: 1400, f1: 500, length: 0.09, volume: 0.22 },
     { source: "sine", f0: 700, f1: 250, length: 0.09, volume: 0.2 },
@@ -751,14 +755,33 @@ const SOUNDS: Record<"vermazerShot" | "mazeratShot" | "mazeratHit", Layer[]> = {
       delay: 0.02,
     },
   ],
+  nestExplosion: [
+    {
+      source: "noise",
+      f0: 1800,
+      f1: 120,
+      q: 0.9,
+      length: 0.65,
+      volume: 0.7,
+    },
+    { source: "sine", f0: 110, f1: 38, length: 0.6, volume: 0.35 },
+    {
+      source: "square",
+      f0: 240,
+      f1: 55,
+      length: 0.38,
+      volume: 0.12,
+      lowpass: 1200,
+      delay: 0.03,
+    },
+  ],
 };
 
 const NAMES = ["vermazerShot", "mazeratShot", "mazeratHit"] as const;
 
-// Spec 3.2: the beeps kept from version 1.0.
+// Spec 3.2: the beeps kept from version 1.0. The nest-destroyed beep is gone (WP 24).
 const BEEPS = {
   death: { hz: 160, length: 0.6 },
-  nestDestroyed: { hz: 220, length: 0.3 },
   hit: { hz: 440, length: 0.08 },
 } as const;
 
@@ -870,147 +893,150 @@ function filterOf(source: RecordedSource): RecordedBiquad | undefined {
   return undefined;
 }
 
+// Checks each layer of `name`, played at several times with several sources of random numbers,
+// against the 3.2 table: its source, filter, frequency ramp, gain envelope and stop time, the
+// master gain, and one pitch factor for every frequency.
+function expectLayers(name: keyof typeof SOUNDS): void {
+  for (const [seed, now] of [
+    [1, 0],
+    [2, 2.5],
+    [3, 7.125],
+  ] as const) {
+    const audio = new RecordingAudioContext();
+    audio.advance(now);
+    const play = makeSounds(audio, uniform(seed));
+    const sources = played(audio, play, name);
+    const r = pitchOf(name, sources);
+    expect(r).toBeGreaterThanOrEqual(0.95);
+    expect(r).toBeLessThanOrEqual(1.05);
+    for (const { layer, source } of layersOf(name, sources)) {
+      const what = `${name} ${layer.source} at ${now}`;
+      const start = now + (layer.delay ?? 0);
+      const end = start + layer.length;
+      expect(
+        Math.abs((source.started ?? NaN) - start),
+        `${what}: start`,
+      ).toBeLessThan(TIME);
+      expect(
+        Math.abs((source.stopped ?? NaN) - (end + TAIL)),
+        `${what}: stop`,
+      ).toBeLessThan(TIME);
+
+      // The way to the output: the source, its filter if it has one, its own gain, then the
+      // master gain.
+      const nodes = path(audio, source);
+      const between = nodes.slice(1, -2);
+      const gains = between.filter((n) => n instanceof RecordedGain);
+      const filters = between.filter((n) => n instanceof RecordedBiquad);
+      expect(gains, `${what}: gains`).toHaveLength(1);
+      expect(gains.length + filters.length, `${what}: nodes`).toBe(
+        between.length,
+      );
+      const gain = gains[0].gain;
+      const master = nodes.at(-2);
+      expect(master, `${what}: master`).toBeInstanceOf(RecordedGain);
+      expectClose(
+        (master as RecordedGain).gain.at(start),
+        MASTER,
+        `${what}: master gain`,
+      );
+      expectClose(
+        (master as RecordedGain).gain.at(end),
+        MASTER,
+        `${what}: master gain`,
+      );
+
+      const mid = (start + end) / 2;
+      const geometric = (a: number, b: number) => Math.sqrt(a * b);
+      if (layer.source === "noise") {
+        // White noise as long as the layer, through a band-pass filter.
+        expect(source).toBeInstanceOf(RecordedBufferSource);
+        const buffer = (source as RecordedBufferSource).buffer;
+        expect(buffer, `${what}: buffer`).not.toBeNull();
+        if (buffer === null) return;
+        expect(
+          Math.abs(buffer.duration - layer.length),
+          `${what}: buffer length`,
+        ).toBeLessThanOrEqual(1.0001 / buffer.sampleRate);
+        const data = [...buffer.getChannelData(0)];
+        expect(data.every((v) => v >= -1 && v <= 1)).toBe(true);
+        expect(Math.min(...data)).toBeLessThan(-0.5);
+        expect(Math.max(...data)).toBeGreaterThan(0.5);
+        const mean = data.reduce((a, b) => a + b, 0) / data.length;
+        expect(Math.abs(mean)).toBeLessThan(0.1);
+        expect(filters, `${what}: filters`).toHaveLength(1);
+        const filter = filters[0];
+        expect(filter.type).toBe("bandpass");
+        expectClose(filter.Q.at(start), layer.q ?? NaN, `${what}: Q`);
+        expectClose(filter.frequency.at(start), layer.f0 * r, `${what}: f0`);
+        expectClose(filter.frequency.at(end), layer.f1 * r, `${what}: f1`);
+        expectClose(
+          filter.frequency.at(mid),
+          geometric(layer.f0, layer.f1) * r,
+          `${what}: exponential frequency ramp`,
+        );
+        // Its gain starts at the volume and decays exponentially to 0.0001 at the end.
+        expectClose(gain.at(start), layer.volume, `${what}: gain at start`);
+        expectClose(gain.at(end), FLOOR_GAIN, `${what}: gain at end`);
+        expectClose(
+          gain.at(mid),
+          geometric(layer.volume, FLOOR_GAIN),
+          `${what}: exponential decay`,
+        );
+        continue;
+      }
+
+      // A tone: an oscillator with the wave, its frequency ramping exponentially.
+      expect(source).toBeInstanceOf(RecordedOscillator);
+      const frequency = (source as RecordedOscillator).frequency;
+      expectClose(frequency.at(start), layer.f0 * r, `${what}: f0`);
+      expectClose(frequency.at(end), layer.f1 * r, `${what}: f1`);
+      expectClose(
+        frequency.at(mid),
+        geometric(layer.f0, layer.f1) * r,
+        `${what}: exponential frequency ramp`,
+      );
+      if (layer.lowpass === undefined) {
+        expect(filters, `${what}: filters`).toHaveLength(0);
+      } else {
+        expect(filters, `${what}: filters`).toHaveLength(1);
+        const filter = filters[0];
+        expect(filter.type).toBe("lowpass");
+        expectClose(
+          filter.frequency.at(start),
+          layer.lowpass * r,
+          `${what}: low-pass`,
+        );
+        expectClose(
+          filter.frequency.at(end),
+          layer.lowpass * r,
+          `${what}: low-pass`,
+        );
+      }
+      // Its gain: 0.0001, up exponentially to the volume in 4 ms, then down exponentially to
+      // 0.0001 at the layer's end.
+      const peak = start + ATTACK;
+      expectClose(gain.at(start), FLOOR_GAIN, `${what}: gain at start`);
+      expectClose(
+        gain.at(start + ATTACK / 2),
+        geometric(FLOOR_GAIN, layer.volume),
+        `${what}: exponential attack`,
+      );
+      expectClose(gain.at(peak), layer.volume, `${what}: gain after 4 ms`);
+      expectClose(
+        gain.at((peak + end) / 2),
+        geometric(layer.volume, FLOOR_GAIN),
+        `${what}: exponential decay`,
+      );
+      expectClose(gain.at(end), FLOOR_GAIN, `${what}: gain at end`);
+    }
+  }
+}
+
 describe("3.2 Sound: how the three sounds are made", () => {
   for (const name of NAMES) {
     it(`${name}: each layer's source, filter, frequency ramp, gain envelope and stop time, as in the 3.2 table`, () => {
-      for (const [seed, now] of [
-        [1, 0],
-        [2, 2.5],
-        [3, 7.125],
-      ] as const) {
-        const audio = new RecordingAudioContext();
-        audio.advance(now);
-        const play = makeSounds(audio, uniform(seed));
-        const sources = played(audio, play, name);
-        const r = pitchOf(name, sources);
-        expect(r).toBeGreaterThanOrEqual(0.95);
-        expect(r).toBeLessThanOrEqual(1.05);
-        for (const { layer, source } of layersOf(name, sources)) {
-          const what = `${name} ${layer.source} at ${now}`;
-          const start = now + (layer.delay ?? 0);
-          const end = start + layer.length;
-          expect(
-            Math.abs((source.started ?? NaN) - start),
-            `${what}: start`,
-          ).toBeLessThan(TIME);
-          expect(
-            Math.abs((source.stopped ?? NaN) - (end + TAIL)),
-            `${what}: stop`,
-          ).toBeLessThan(TIME);
-
-          // The way to the output: the source, its filter if it has one, its own gain, then the
-          // master gain.
-          const nodes = path(audio, source);
-          const between = nodes.slice(1, -2);
-          const gains = between.filter((n) => n instanceof RecordedGain);
-          const filters = between.filter((n) => n instanceof RecordedBiquad);
-          expect(gains, `${what}: gains`).toHaveLength(1);
-          expect(gains.length + filters.length, `${what}: nodes`).toBe(
-            between.length,
-          );
-          const gain = gains[0].gain;
-          const master = nodes.at(-2);
-          expect(master, `${what}: master`).toBeInstanceOf(RecordedGain);
-          expectClose(
-            (master as RecordedGain).gain.at(start),
-            MASTER,
-            `${what}: master gain`,
-          );
-          expectClose(
-            (master as RecordedGain).gain.at(end),
-            MASTER,
-            `${what}: master gain`,
-          );
-
-          const mid = (start + end) / 2;
-          const geometric = (a: number, b: number) => Math.sqrt(a * b);
-          if (layer.source === "noise") {
-            // White noise as long as the layer, through a band-pass filter.
-            expect(source).toBeInstanceOf(RecordedBufferSource);
-            const buffer = (source as RecordedBufferSource).buffer;
-            expect(buffer, `${what}: buffer`).not.toBeNull();
-            if (buffer === null) return;
-            expect(
-              Math.abs(buffer.duration - layer.length),
-              `${what}: buffer length`,
-            ).toBeLessThanOrEqual(1.0001 / buffer.sampleRate);
-            const data = [...buffer.getChannelData(0)];
-            expect(data.every((v) => v >= -1 && v <= 1)).toBe(true);
-            expect(Math.min(...data)).toBeLessThan(-0.5);
-            expect(Math.max(...data)).toBeGreaterThan(0.5);
-            const mean = data.reduce((a, b) => a + b, 0) / data.length;
-            expect(Math.abs(mean)).toBeLessThan(0.1);
-            expect(filters, `${what}: filters`).toHaveLength(1);
-            const filter = filters[0];
-            expect(filter.type).toBe("bandpass");
-            expectClose(filter.Q.at(start), layer.q ?? NaN, `${what}: Q`);
-            expectClose(
-              filter.frequency.at(start),
-              layer.f0 * r,
-              `${what}: f0`,
-            );
-            expectClose(filter.frequency.at(end), layer.f1 * r, `${what}: f1`);
-            expectClose(
-              filter.frequency.at(mid),
-              geometric(layer.f0, layer.f1) * r,
-              `${what}: exponential frequency ramp`,
-            );
-            // Its gain starts at the volume and decays exponentially to 0.0001 at the end.
-            expectClose(gain.at(start), layer.volume, `${what}: gain at start`);
-            expectClose(gain.at(end), FLOOR_GAIN, `${what}: gain at end`);
-            expectClose(
-              gain.at(mid),
-              geometric(layer.volume, FLOOR_GAIN),
-              `${what}: exponential decay`,
-            );
-            continue;
-          }
-
-          // A tone: an oscillator with the wave, its frequency ramping exponentially.
-          expect(source).toBeInstanceOf(RecordedOscillator);
-          const frequency = (source as RecordedOscillator).frequency;
-          expectClose(frequency.at(start), layer.f0 * r, `${what}: f0`);
-          expectClose(frequency.at(end), layer.f1 * r, `${what}: f1`);
-          expectClose(
-            frequency.at(mid),
-            geometric(layer.f0, layer.f1) * r,
-            `${what}: exponential frequency ramp`,
-          );
-          if (layer.lowpass === undefined) {
-            expect(filters, `${what}: filters`).toHaveLength(0);
-          } else {
-            expect(filters, `${what}: filters`).toHaveLength(1);
-            const filter = filters[0];
-            expect(filter.type).toBe("lowpass");
-            expectClose(
-              filter.frequency.at(start),
-              layer.lowpass * r,
-              `${what}: low-pass`,
-            );
-            expectClose(
-              filter.frequency.at(end),
-              layer.lowpass * r,
-              `${what}: low-pass`,
-            );
-          }
-          // Its gain: 0.0001, up exponentially to the volume in 4 ms, then down exponentially to
-          // 0.0001 at the layer's end.
-          const peak = start + ATTACK;
-          expectClose(gain.at(start), FLOOR_GAIN, `${what}: gain at start`);
-          expectClose(
-            gain.at(start + ATTACK / 2),
-            geometric(FLOOR_GAIN, layer.volume),
-            `${what}: exponential attack`,
-          );
-          expectClose(gain.at(peak), layer.volume, `${what}: gain after 4 ms`);
-          expectClose(
-            gain.at((peak + end) / 2),
-            geometric(layer.volume, FLOOR_GAIN),
-            `${what}: exponential decay`,
-          );
-          expectClose(gain.at(end), FLOOR_GAIN, `${what}: gain at end`);
-        }
-      }
+      expectLayers(name);
     });
   }
 
@@ -1161,7 +1187,7 @@ describe("3.2 Sound: at most 4 mazeratShot and 6 mazeratHit sounds play at once"
     const audio = new RecordingAudioContext();
     audio.advance(1);
     const play = makeSounds(audio, uniform(10));
-    for (const name of ["vermazerShot", "death", "nestDestroyed", "hit"]) {
+    for (const name of ["vermazerShot", "death", "hit"]) {
       for (let i = 0; i < 10; i++) {
         expect(plays(played(audio, play, name)), `${name} ${i + 1}`).toBe(true);
       }
@@ -1209,4 +1235,272 @@ describe("3.2 Sound: the beeps kept from version 1.0", () => {
       }
     });
   }
+});
+
+// ===========================================================================================
+// WP 24: nestExplosion.
+
+describe("3.2 Sound: nestExplosion once for each nest destroyed, wherever it is", () => {
+  it("one for a nest destroyed by the Vermazer's shot in the view", () => {
+    const { before, ticked } = oneTick(
+      arena({
+        nests: [...FAR_NESTS, nest(120, 110, 19)],
+        shots: [shot(120, 110)],
+      }),
+    );
+    expect(ticked[0].nests).toHaveLength(2);
+    expect(tally(before, ticked)).toEqual({ nestExplosion: 1 });
+  });
+
+  it("one for a nest destroyed outside the view, by either kind of shot", () => {
+    for (const kind of ["shots", "mazeratShots"] as const) {
+      const { before, ticked } = oneTick(
+        arena({
+          nests: [...FAR_NESTS, nest(200, 200, 19)],
+          [kind]: [shot(200, 200)],
+        }),
+      );
+      expect(ticked[0].nests, kind).toHaveLength(2);
+      expect(tally(before, ticked), kind).toEqual({ nestExplosion: 1 });
+    }
+  });
+
+  it("one for a nest destroyed across a maze edge, far from the view", () => {
+    // Its cells are columns 318 to 1 and rows 318 to 1.
+    const { before, ticked } = oneTick(
+      arena({
+        nests: [...FAR_NESTS, nest(318, 318, 19)],
+        shots: [shot(0, 0)],
+      }),
+    );
+    expect(ticked[0].nests).toHaveLength(2);
+    expect(tally(before, ticked)).toEqual({ nestExplosion: 1 });
+  });
+
+  it("two for two nests destroyed on the same tick, one in the view and one outside it", () => {
+    const { before, ticked } = oneTick(
+      arena({
+        nests: [...FAR_NESTS, nest(120, 110, 19), nest(200, 200, 19)],
+        shots: [shot(120, 110), shot(200, 200)],
+      }),
+    );
+    expect(ticked[0].nests).toHaveLength(2);
+    expect(tally(before, ticked)).toEqual({ nestExplosion: 2 });
+  });
+
+  it("nests destroyed on different ticks of a frame each play once, and in each frame of their own", () => {
+    // One nest is destroyed on the first tick; the other by a shot that reaches it on a later
+    // step.
+    const before = arena({
+      nests: [...FAR_NESTS, nest(200, 200, 19), nest(120, 110, 19)],
+      shots: [shot(200, 200), shot(117, 110, RIGHT)],
+    });
+    const ticked = run(before, 3);
+    expect(ticked[0].nests).toHaveLength(3);
+    expect(ticked[2].nests).toHaveLength(2);
+    expect(tally(before, ticked)).toEqual({ nestExplosion: 2 });
+    expect(tally(before, ticked.slice(0, 1))).toEqual({ nestExplosion: 1 });
+    expect(tally(ticked[0], ticked.slice(1))).toEqual({ nestExplosion: 1 });
+    // A nest destroyed in an earlier frame plays nothing more.
+    expect(tally(ticked[2], run(ticked[2], 3))).toEqual({});
+  });
+
+  it("one for the last nest, destroyed on the tick that clears the level", () => {
+    const { before, ticked } = oneTick(
+      arena({ nests: [nest(120, 110, 19)], shots: [shot(120, 110)] }),
+    );
+    expect(ticked[0].cleared).toBe(true);
+    expect(tally(before, ticked)).toEqual({ nestExplosion: 1 });
+  });
+
+  it("none for a nest that only took hits: the hit beep plays instead", () => {
+    for (const hits of [0, 18]) {
+      const { before, ticked } = oneTick(
+        arena({
+          nests: [...FAR_NESTS, nest(200, 200, hits)],
+          shots: [shot(200, 200)],
+        }),
+      );
+      expect(ticked[0].nests[2].hits, `${hits} hits before`).toBe(hits + 1);
+      expect(tally(before, ticked), `${hits} hits before`).toEqual({ hit: 1 });
+    }
+  });
+
+  it("no hit beep in a frame in which a nest was destroyed, also when another nest was hit on an earlier tick of it", () => {
+    // A nest is hit on the first tick; another is destroyed by a shot that reaches it later.
+    const before = arena({
+      nests: [...FAR_NESTS, nest(200, 200), nest(120, 110, 19)],
+      shots: [shot(200, 200), shot(117, 110, RIGHT)],
+    });
+    const ticked = run(before, 3);
+    expect(ticked[0].nests[2].hits).toBe(1);
+    expect(ticked[2].nests).toHaveLength(3);
+    expect(tally(before, ticked)).toEqual({ nestExplosion: 1 });
+    expect(tally(before, ticked.slice(0, 1))).toEqual({ hit: 1 });
+  });
+
+  it("the death beep and nestExplosion both play when the Vermazer dies on the tick a nest is destroyed, and no hit beep", () => {
+    const { before, ticked } = oneTick(
+      arena({
+        nests: [...FAR_NESTS, nest(200, 200, 19)],
+        mazeratShots: [shot(101, 101), shot(200, 200)],
+      }),
+    );
+    expect(ticked[0].lives).toBe(before.lives - 1);
+    expect(ticked[0].nests).toHaveLength(2);
+    expect(tally(before, ticked)).toEqual({ death: 1, nestExplosion: 1 });
+  });
+
+  it("never the nest-destroyed beep", () => {
+    const frames = [
+      oneTick(
+        arena({
+          nests: [...FAR_NESTS, nest(200, 200, 19)],
+          shots: [shot(200, 200)],
+        }),
+      ),
+      oneTick(arena({ nests: [nest(120, 110, 19)], shots: [shot(120, 110)] })),
+    ];
+    for (const { before, ticked } of frames) {
+      const names: string[] = sound.soundsFor(before, ticked, 0);
+      expect(names).toContain("nestExplosion");
+      expect(names).not.toContain("nestDestroyed");
+    }
+  });
+});
+
+describe("3.2 Sound: how nestExplosion is made", () => {
+  it("nestExplosion: each layer's source, filter, frequency ramp, gain envelope and stop time, as in the 3.2 table", () => {
+    expectLayers("nestExplosion");
+  });
+
+  it("goes through the same master gain of 0.6 as the other three sounds", () => {
+    const audio = new RecordingAudioContext();
+    const play = makeSounds(audio, uniform(19));
+    const masters = new Set<RecordedNode>();
+    for (const name of [...NAMES, "nestExplosion", "nestExplosion"]) {
+      for (const source of played(audio, play, name)) {
+        const nodes = path(audio, source);
+        masters.add(nodes[nodes.length - 2]);
+      }
+      audio.advance(audio.currentTime + 1);
+    }
+    expect(masters.size).toBe(1);
+    const [master] = [...masters];
+    expect(master).toBeInstanceOf(RecordedGain);
+    expectClose(
+      (master as RecordedGain).gain.at(audio.currentTime),
+      MASTER,
+      "master gain",
+    );
+    expect(master.outputs).toEqual([audio.destination]);
+  });
+
+  it("has one pitch factor, 0.95 + 0.1 u for the number u the random source gives, for every frequency, filters included", () => {
+    // The layer test above checks every frequency against the first layer's factor.
+    for (const value of [0, 0.25, 0.5, 0.999999]) {
+      const audio = new RecordingAudioContext();
+      const sources = played(
+        audio,
+        makeSounds(audio, () => value),
+        "nestExplosion",
+      );
+      const r = pitchOf("nestExplosion", sources);
+      expect(Math.abs(r - (0.95 + 0.1 * value)), `with ${value}`).toBeLessThan(
+        1e-9,
+      );
+      // The sine and the square tone, and the square's low-pass, carry the same factor.
+      for (const { layer, source } of layersOf("nestExplosion", sources)) {
+        const start = source.started ?? NaN;
+        if (source instanceof RecordedOscillator) {
+          expectClose(
+            source.frequency.at(start),
+            layer.f0 * r,
+            `${layer.source} with ${value}`,
+          );
+        }
+        if (layer.lowpass !== undefined) {
+          expectClose(
+            filterOf(source)?.frequency.at(start) ?? NaN,
+            layer.lowpass * r,
+            `low-pass with ${value}`,
+          );
+        }
+      }
+    }
+  });
+
+  it("over many plays from a uniform source, every factor is from 0.95 to 1.05 and they spread over it", () => {
+    const audio = new RecordingAudioContext();
+    const play = makeSounds(audio, uniform(29));
+    const factors: number[] = [];
+    for (let i = 0; i < 100; i++) {
+      factors.push(
+        pitchOf("nestExplosion", played(audio, play, "nestExplosion")),
+      );
+      audio.advance(audio.currentTime + 1);
+    }
+    expect(factors.every((r) => r >= 0.95 && r <= 1.05)).toBe(true);
+    expect(Math.min(...factors)).toBeLessThan(0.96);
+    expect(Math.max(...factors)).toBeGreaterThan(1.04);
+  });
+});
+
+describe("3.2 Sound: at most 2 nestExplosion sounds play at once", () => {
+  const plays = (sources: readonly RecordedSource[]) => sources.length > 0;
+
+  it("a 3rd nestExplosion is skipped while two play, and the other sounds still play", () => {
+    const audio = new RecordingAudioContext();
+    audio.advance(1);
+    const play = makeSounds(audio, uniform(31));
+    const results = [1, 2, 3].map(() =>
+      plays(played(audio, play, "nestExplosion")),
+    );
+    expect(results).toEqual([true, true, false]);
+    for (const name of [...NAMES, "death", "hit"]) {
+      expect(plays(played(audio, play, name)), name).toBe(true);
+    }
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(false);
+  });
+
+  it("its limit is its own: two play while 4 mazeratShot and 6 mazeratHit sounds play", () => {
+    const audio = new RecordingAudioContext();
+    audio.advance(1);
+    const play = makeSounds(audio, uniform(37));
+    for (let i = 0; i < 4; i++) played(audio, play, "mazeratShot");
+    for (let i = 0; i < 6; i++) played(audio, play, "mazeratHit");
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(true);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(true);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(false);
+  });
+
+  it("a nestExplosion is playing until its last source, the noise, stops 670 ms after it started", () => {
+    const audio = new RecordingAudioContext();
+    audio.advance(1);
+    const play = makeSounds(audio, uniform(41));
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(true);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(true);
+    // At 1.669 the tones have stopped (the square at 1.43, the sine at 1.62), the noise not yet.
+    audio.advance(1.669);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(false);
+    // From 1.67 two may play again, but not a third.
+    audio.advance(1.671);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(true);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(true);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(false);
+  });
+
+  it("when one of two stops, one more may play, and while the other plays not two", () => {
+    const audio = new RecordingAudioContext();
+    audio.advance(1);
+    const play = makeSounds(audio, uniform(43));
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(true);
+    audio.advance(1.5);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(true);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(false);
+    // The first stops at 1.67; the second plays until 2.17.
+    audio.advance(1.68);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(true);
+    expect(plays(played(audio, play, "nestExplosion"))).toBe(false);
+  });
 });

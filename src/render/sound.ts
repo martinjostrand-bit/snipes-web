@@ -3,22 +3,29 @@ import { overlaps, type Box } from "../core/grid";
 import { mazeratBox } from "../core/mazerats";
 import { shotBox } from "../core/shots";
 import type { GameState } from "../core/state";
-import { drawnPositions, VIEW_COLS, VIEW_ROWS, viewOrigin } from "./view";
+import {
+  drawnPositions,
+  nestExplosions,
+  VIEW_COLS,
+  VIEW_ROWS,
+  viewOrigin,
+} from "./view";
 
-// Spec 3.2: the three sounds, and the beeps kept from version 1.0.
+// Spec 3.2: the four sounds, and the beeps kept from version 1.0.
 export type Sound =
   | "vermazerShot"
   | "mazeratShot"
   | "mazeratHit"
+  | "nestExplosion"
   | "death"
-  | "nestDestroyed"
   | "hit";
 
 // Spec 3.2: the sounds to play after the ticks the page ran for a frame, from `before` to the
 // states after each of them, `ticked`, with the frame drawn `alpha` of a tick after the last:
 // vermazerShot when the Vermazer fired a shot; a mazeratShot for each Mazerat's shot that
 // appeared and a mazeratHit for each Mazerat or ghost killed, where they were in the view of
-// the frame; and at most one beep, the first of: a death, a nest destroyed, a nest hit.
+// the frame; a nestExplosion for each nest destroyed, wherever it was; and at most one beep:
+// the death beep, else the hit beep for a nest hit when none was destroyed.
 export function soundsFor(
   before: GameState,
   ticked: readonly GameState[],
@@ -54,7 +61,9 @@ export function soundsFor(
     sounds.push(...repeat("mazeratHit", hits));
     previous = next;
   }
-  const beep = beepFor(before, last);
+  const destroyed = nestExplosions(before, last).length;
+  sounds.push(...repeat("nestExplosion", destroyed));
+  const beep = beepFor(before, last, destroyed);
   if (beep !== undefined) sounds.push(beep);
   return sounds;
 }
@@ -71,10 +80,13 @@ function gone<T extends { readonly id: number }>(
   return was.filter((a) => !now.some((b) => b.id === a.id));
 }
 
-function beepFor(before: GameState, after: GameState): Sound | undefined {
+function beepFor(
+  before: GameState,
+  after: GameState,
+  destroyed: number,
+): Sound | undefined {
   if (after.lives < before.lives) return "death";
-  if (after.nests.length < before.nests.length) return "nestDestroyed";
-  if (nestHits(after) > nestHits(before)) return "hit";
+  if (destroyed === 0 && nestHits(after) > nestHits(before)) return "hit";
   return undefined;
 }
 
@@ -96,9 +108,9 @@ interface Layer {
   readonly delay?: number;
 }
 
-// Spec 3.2: the three sounds' layers, and how many of each may play at once.
+// Spec 3.2: the four sounds' layers, and how many of each may play at once.
 const SOUNDS: Record<
-  "vermazerShot" | "mazeratShot" | "mazeratHit",
+  "vermazerShot" | "mazeratShot" | "mazeratHit" | "nestExplosion",
   { readonly layers: readonly Layer[]; readonly limit: number }
 > = {
   vermazerShot: {
@@ -136,16 +148,31 @@ const SOUNDS: Record<
     ],
     limit: 6,
   },
+  nestExplosion: {
+    layers: [
+      { wave: "noise", f0: 1800, f1: 120, seconds: 0.65, volume: 0.7, q: 0.9 },
+      { wave: "sine", f0: 110, f1: 38, seconds: 0.6, volume: 0.35 },
+      {
+        wave: "square",
+        f0: 240,
+        f1: 55,
+        seconds: 0.38,
+        volume: 0.12,
+        lowpass: 1200,
+        delay: 0.03,
+      },
+    ],
+    limit: 2,
+  },
 };
 
 // Spec 3.2: the beeps kept from version 1.0: a pitch in Hz, falling to half of it, and a length
 // in seconds.
 const BEEPS: Record<
-  "death" | "nestDestroyed" | "hit",
+  "death" | "hit",
   { readonly hz: number; readonly seconds: number }
 > = {
   death: { hz: 160, seconds: 0.6 },
-  nestDestroyed: { hz: 220, seconds: 0.3 },
   hit: { hz: 440, seconds: 0.08 },
 };
 
@@ -157,7 +184,7 @@ const ATTACK = 0.004;
 const TAIL = 0.02;
 
 // Spec 3.2: the sounds of the page's audio context `audio`: returns a function that plays a
-// sound at once. Each of the three sounds gets its own pitch factor from `random`, a source of
+// sound at once. Each of the four sounds gets its own pitch factor from `random`, a source of
 // numbers from 0 to 1 that is not the game's PRNG; one that would go over its limit is skipped.
 export function createSounds(
   audio: AudioContext,
@@ -169,7 +196,7 @@ export function createSounds(
   // When each of the sounds playing stops, by name.
   const playing = new Map<Sound, number[]>();
   return (sound) => {
-    if (sound === "death" || sound === "nestDestroyed" || sound === "hit") {
+    if (sound === "death" || sound === "hit") {
       beep(audio, BEEPS[sound]);
       return;
     }

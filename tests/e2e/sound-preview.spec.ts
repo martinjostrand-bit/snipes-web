@@ -3,12 +3,13 @@ import { canvasLabel, collectErrors, open, START_LINE } from "./canvas";
 import { quietSeeds } from "./game";
 import { audioRenders, expectHeardMore, heard, listen, quiet } from "./sound";
 
-// Spec 3.2, 4.3 and 9.1 WP 23: the sound preview.
+// Spec 3.2, 4.3 and 9.1 WP 23 and WP 24: the sound preview.
 //
 // With `?preview=sounds` the page shows, instead of the game, the lines "1 vermazerShot",
-// "2 mazeratShot" and "3 mazeratHit" on the game's dark background, which joined by "; " are
-// also the canvas's accessible name. Pressing the digit key 1, 2 or 3, on a key press and not
-// its auto-repeat, plays that sound as in 3.2, whatever the stored mute; other keys do nothing.
+// "2 mazeratShot", "3 mazeratHit" and "4 nestExplosion" on the game's dark background, which
+// joined by "; " are also the canvas's accessible name. Pressing the digit key 1, 2, 3 or 4, on
+// a key press and not its auto-repeat, plays that sound as in 3.2, whatever the stored mute;
+// other keys do nothing.
 //
 // What the page plays is heard at its Web Audio destination (sound.ts). The page makes its
 // audio context on the first key press the browser lets start sound (3.2), and the tap is
@@ -20,7 +21,12 @@ import { audioRenders, expectHeardMore, heard, listen, quiet } from "./sound";
 // 4.3): the most common pixel of its canvas.
 
 const PREVIEW = "/?preview=sounds";
-const LINES = ["1 vermazerShot", "2 mazeratShot", "3 mazeratHit"];
+const LINES = [
+  "1 vermazerShot",
+  "2 mazeratShot",
+  "3 mazeratHit",
+  "4 nestExplosion",
+];
 const LABEL = LINES.join("; ");
 const NO_AUDIO = "This browser plays no Web Audio here";
 
@@ -73,10 +79,10 @@ async function pressUntilHeard(page: Page, key: string): Promise<void> {
   throw new Error(`${key} played nothing that was heard`);
 }
 
-// Each of 1, 2 and 3, pressed once after the page has played a sound, is heard.
+// Each of 1, 2, 3 and 4, pressed once after the page has played a sound, is heard.
 async function expectEachDigitHeard(page: Page): Promise<void> {
   await pressUntilHeard(page, "Digit1");
-  for (const key of ["Digit2", "Digit3", "Digit1"]) {
+  for (const key of ["Digit2", "Digit3", "Digit4", "Digit1"]) {
     const before = await quiet(page);
     await page.keyboard.press(key);
     await expectHeardMore(page, before, `${key} played nothing`);
@@ -84,7 +90,7 @@ async function expectEachDigitHeard(page: Page): Promise<void> {
 }
 
 test.describe("4.3 Game loop and determinism: ?preview=sounds", () => {
-  test("shows the three lines, as the canvas's accessible name, on the game's dark background, and not the game", async ({
+  test("shows the four lines, as the canvas's accessible name, on the game's dark background, and not the game", async ({
     page,
   }) => {
     const errors = collectErrors(page);
@@ -110,7 +116,7 @@ test.describe("4.3 Game loop and determinism: ?preview=sounds", () => {
     expect(errors).toEqual([]);
   });
 
-  test("pressing 1, 2 and 3 each plays its sound, with no errors", async ({
+  test("pressing 1, 2, 3 and 4 each plays its sound, with no errors", async ({
     page,
   }) => {
     test.setTimeout(60_000);
@@ -122,7 +128,7 @@ test.describe("4.3 Game loop and determinism: ?preview=sounds", () => {
     expect(errors).toEqual([]);
   });
 
-  test("1, 2 and 3 play their sounds also with the game's muted value stored", async ({
+  test("1, 2, 3 and 4 play their sounds also with the game's muted value stored", async ({
     page,
   }) => {
     test.setTimeout(60_000);
@@ -163,7 +169,7 @@ test.describe("4.3 Game loop and determinism: ?preview=sounds", () => {
     await pressUntilHeard(page, "Digit3");
     const before = await quiet(page);
     for (const key of [
-      "Digit4",
+      "Digit5",
       "Digit0",
       "Digit9",
       "KeyM",
@@ -194,7 +200,7 @@ test.describe("4.3 Game loop and determinism: ?preview=sounds", () => {
     await listen(page);
     const errors = await openPreview(page);
     await pressUntilHeard(page, "Digit2");
-    for (const key of ["Digit1", "Digit2", "Digit3"]) {
+    for (const key of ["Digit1", "Digit2", "Digit3", "Digit4"]) {
       const before = await quiet(page);
       // Held: the first keydown plays; Playwright sends a keydown with `repeat` set for each
       // further `down` of a key already down, as a key held long enough to repeat.
@@ -210,6 +216,25 @@ test.describe("4.3 Game loop and determinism: ?preview=sounds", () => {
       );
       await page.keyboard.up(key);
     }
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("3.2 Sound: nestExplosion in ?preview=sounds", () => {
+  test("key 4 plays nestExplosion: pressed first on the page, it is heard", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    test.skip(!(await audioRenders(page)), NO_AUDIO);
+    await listen(page);
+    const errors = await openPreview(page);
+    expect(await canvasLabel(page)).toContain("4 nestExplosion");
+    await pressUntilHeard(page, "Digit4");
+    // Pressed again once it has played, it is heard again.
+    const before = await quiet(page);
+    await page.keyboard.press("Digit4");
+    await expectHeardMore(page, before, "4 played nothing");
+    expect(await canvasLabel(page)).toBe(LABEL);
     expect(errors).toEqual([]);
   });
 });
