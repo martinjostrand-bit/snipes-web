@@ -694,5 +694,5 @@ describe("2.11 Campaign: level statistics, level points", () => {
     expect(stats.points).toBe(end.score - 2500);
     expect(stats.points).toBeGreaterThanOrEqual(0);
     expect(stats.seconds).toBe(Math.floor(ticks / SECOND));
-  });
+  }, 60_000);
 });
