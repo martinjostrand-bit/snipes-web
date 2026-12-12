@@ -136,9 +136,9 @@ test.describe("3 Presentation: the title screen", () => {
     const errors = await openTitle(page, "/");
     await typeSkill(page, ["c", "4"]);
     await expect.poll(async () => (await shown(page)).skill).toBe("C4");
+    // Space is left out: it starts a campaign here (2.11, WP 26; campaign.spec.ts).
     for (const key of [
       "Digit0",
-      "Space",
       "ArrowUp",
       "ArrowLeft",
       "Minus",

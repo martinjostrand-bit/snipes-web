@@ -94,14 +94,19 @@ const GLANCE_GAP = [2000, 4000] as const;
 const TURN_DEGREES = 10;
 const TURN_MS = 1200;
 
-// Spec 3.1: the random times of one showing of the start screen. `brows` and `glance` are when
-// the current or next showing of the eyebrows and glance after the intro begins; startLook
+// Spec 3.1 and 3.4: the random times of the scene in one showing of a screen. `brows` and
+// `glance` are when the current or next showing of the eyebrows and glance begins; sceneLook
 // moves them on as time goes on, with new random gaps from `random`.
-export interface StartTimes {
+export interface SceneTimes {
   readonly random: () => number;
-  readonly cells: readonly number[];
   brows: number;
   glance: number;
+}
+
+// Spec 3.1: the random times of one showing of the start screen, with when each logo cell
+// starts to fade in.
+export interface StartTimes extends SceneTimes {
+  readonly cells: readonly number[];
 }
 
 // Spec 3.1: a random time from `a` to `b` ms.
@@ -109,25 +114,25 @@ function between(random: () => number, [a, b]: readonly [number, number]) {
   return a + random() * (b - a);
 }
 
-// Spec 3.1: the random times of a new showing: when each logo cell starts to fade in, and when
-// the eyebrows and the glance first show after the intro. `random` gives numbers from 0 to 1
-// and is never the game's PRNG.
-export function startTimes(random: () => number): StartTimes {
-  const cells = CELLS.map(() => between(random, FADE_FROM));
+// Spec 3.1 and 3.4: the scene's random times, its eyebrows and glances first showing a random
+// gap after `from` ms. `random` gives numbers from 0 to 1 and is never the game's PRNG.
+export function sceneTimes(random: () => number, from: number): SceneTimes {
   return {
     random,
-    cells,
-    brows: INTRO_MS + between(random, BROWS_GAP),
-    glance: INTRO_MS + between(random, GLANCE_GAP),
+    brows: from + between(random, BROWS_GAP),
+    glance: from + between(random, GLANCE_GAP),
   };
 }
 
-// Spec 3.1: how the start screen looks at time `t` ms since it was shown.
-export interface StartLook {
-  /** Each logo cell's opacity, in the order of logoCells(). */
-  readonly cells: readonly number[];
-  /** The opacity of "PRESS SPACE TO START". */
-  readonly text: number;
+// Spec 3.1: the random times of a new showing: when each logo cell starts to fade in, and when
+// the eyebrows and the glance first show after the intro.
+export function startTimes(random: () => number): StartTimes {
+  const cells = CELLS.map(() => between(random, FADE_FROM));
+  return { ...sceneTimes(random, INTRO_MS), cells };
+}
+
+// Spec 3.1 and 3.4: how the scene looks.
+export interface SceneLook {
   readonly brows: boolean;
   /** Whether the Vermazer's pupils look right. */
   readonly glance: boolean;
@@ -135,39 +140,66 @@ export interface StartLook {
   readonly arrow: number;
 }
 
-// Spec 3.1: the look at `t` ms, which must not go down from one call to the next for the same
-// `times`.
-export function startLook(times: StartTimes, t: number): StartLook {
+// Spec 3.1: how the start screen looks at time `t` ms since it was shown.
+export interface StartLook extends SceneLook {
+  /** Each logo cell's opacity, in the order of logoCells(). */
+  readonly cells: readonly number[];
+  /** The opacity of "PRESS SPACE TO START". */
+  readonly text: number;
+}
+
+// Spec 3.1 and 3.4: the scene at `t` ms, its arrows turning from `from` ms on. `t` must not go
+// down from one call to the next for the same `times`.
+export function sceneLook(
+  times: SceneTimes,
+  t: number,
+  from: number,
+): SceneLook {
   while (t >= times.brows + BROWS_MS) {
     times.brows += BROWS_MS + between(times.random, BROWS_GAP);
   }
   while (t >= times.glance + GLANCE_MS) {
     times.glance += GLANCE_MS + between(times.random, GLANCE_GAP);
   }
+  return {
+    brows: t >= times.brows,
+    glance: t >= times.glance,
+    arrow:
+      t <= from
+        ? 0
+        : TURN_DEGREES * Math.sin((2 * Math.PI * (t - from)) / TURN_MS),
+  };
+}
+
+// Spec 3.1: the opacity of blinking text at `t` ms: from 1 to 0.15 and back in each cycle.
+export function blink(t: number): number {
   // How far the text has faded, from 0 to 1 in the first half of each blink and back to 0 in
   // the second.
   const half = (t % BLINK_MS) / (BLINK_MS / 2);
   const faded = half <= 1 ? half : 2 - half;
+  return 1 - 0.85 * faded;
+}
+
+// Spec 3.1: the look at `t` ms, which must not go down from one call to the next for the same
+// `times`.
+export function startLook(times: StartTimes, t: number): StartLook {
+  const scene = sceneLook(times, t, INTRO_MS);
   return {
+    ...scene,
     cells: times.cells.map((from) =>
       Math.min(1, Math.max(0, (t - from) / FADE_MS)),
     ),
-    text: 1 - 0.85 * faded,
-    brows: t < INTRO_MS || t >= times.brows,
-    glance: t >= times.glance,
-    arrow:
-      t <= INTRO_MS
-        ? 0
-        : TURN_DEGREES * Math.sin((2 * Math.PI * (t - INTRO_MS)) / TURN_MS),
+    text: blink(t),
+    brows: t < INTRO_MS || scene.brows,
   };
 }
 
 // --- Drawing ---------------------------------------------------------------------------------
 
-// Spec 3.1: draws `text` in `size` px monospace and `colour`, centred vertically on `y`, with
+// Spec 3.1 and 3.4: draws `text` in `size` px monospace and `colour`, centred vertically on `y`, with
 // `spacing` px between characters, its left edge, centre or right edge at `x` by `align`.
 // Returns its left edge.
-function write(
+export function write(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
@@ -257,18 +289,19 @@ function drawLogo(ctx: CanvasRenderingContext2D, cells: readonly number[]) {
   ctx.restore();
 }
 
-// Spec 3.1: a Mazerat of the scene, its head 45 px wide and centred on (x, 268), its arrow
+// Spec 3.1: a Mazerat of the scene, its head 45 px wide and centred on (x, y), its arrow
 // turned `degrees` clockwise about the head's centre, and mirrored when `mirrored`.
 function drawSceneMazerat(
   ctx: CanvasRenderingContext2D,
   x: number,
+  y: number,
   degrees: number,
   mirrored: boolean,
 ): void {
-  head(ctx, x, 268, 45);
+  head(ctx, x, y, 45);
   ctx.save();
   // The head's reference frame, at 0.45 px per unit.
-  ctx.translate(x - 50 * 0.45, 268 - 45 * 0.45);
+  ctx.translate(x - 50 * 0.45, y - 45 * 0.45);
   ctx.scale(0.45, 0.45);
   ctx.translate(50, 45);
   if (mirrored) ctx.scale(-1, 1);
@@ -276,6 +309,30 @@ function drawSceneMazerat(
   ctx.translate(-50, -45);
   drawArrowShapes(ctx);
   ctx.restore();
+}
+
+// Spec 3.1 and 3.4: the scene, centred on y: the Vermazer and the two Mazerats as they look.
+export function drawScene(
+  ctx: CanvasRenderingContext2D,
+  y: number,
+  look: SceneLook,
+): void {
+  const aim: Point = { x: look.glance ? 1 : -1, y: 0 };
+  sprite(ctx, 340, y, 80 / 132 / VERMAZER_GAME_SCALE, VERMAZER_PX, () =>
+    drawVermazer(ctx, aim, { blinking: false, brows: look.brows }),
+  );
+  drawSceneMazerat(ctx, 150, y, look.arrow, false);
+  drawSceneMazerat(ctx, 530, y, look.arrow, true);
+}
+
+// Spec 3.1 and 3.4: the double border.
+export function drawBorder(ctx: CanvasRenderingContext2D): void {
+  ctx.strokeStyle = BORDER;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(14, 14, WIDTH - 28, HEIGHT - 28, 8);
+  ctx.roundRect(20, 20, WIDTH - 40, HEIGHT - 40, 6);
+  ctx.stroke();
 }
 
 const SUBTITLE = `MUTANT SNIPER MAZE RATS · v${__APP_VERSION__}`;
@@ -297,12 +354,7 @@ export function drawStart(
   look: StartLook,
 ): void {
   ctx.save();
-  ctx.strokeStyle = BORDER;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(14, 14, WIDTH - 28, HEIGHT - 28, 8);
-  ctx.roundRect(20, 20, WIDTH - 40, HEIGHT - 40, 6);
-  ctx.stroke();
+  drawBorder(ctx);
 
   drawLogo(ctx, look.cells);
 
@@ -310,12 +362,7 @@ export function drawStart(
   box(ctx, ACCENT, LOGO_LEFT, 150, left - 12 - LOGO_LEFT, 3);
   write(ctx, SUBTITLE, LOGO_LEFT, 176, 13, LIGHT, 4, "left");
 
-  const aim: Point = { x: look.glance ? 1 : -1, y: 0 };
-  sprite(ctx, 340, 268, 80 / 132 / VERMAZER_GAME_SCALE, VERMAZER_PX, () =>
-    drawVermazer(ctx, aim, { blinking: false, brows: look.brows }),
-  );
-  drawSceneMazerat(ctx, 150, look.arrow, false);
-  drawSceneMazerat(ctx, 530, look.arrow, true);
+  drawScene(ctx, 268, look);
 
   ctx.globalAlpha = look.text;
   write(ctx, START_LINES[1], 340, 355, 16, ACCENT, 4, "center");

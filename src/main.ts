@@ -1,7 +1,16 @@
+import { CAMPAIGN_LEVELS, levelSkill, levelStats } from "./core/campaign";
 import { advance, TICK_MS } from "./core/loop";
 import { isSkill } from "./core/skill";
 import { createGame, type GameState } from "./core/state";
 import { inputFromKeys } from "./input/keyboard";
+import {
+  drawLevel,
+  levelKey,
+  levelLines,
+  levelLook,
+  levelTimes,
+  type LevelScreen,
+} from "./render/level";
 import { createSounds, soundsFor, type Sound } from "./render/sound";
 import { startLooks, tickLooks, type Looks } from "./render/sprites";
 import {
@@ -10,6 +19,7 @@ import {
   startFrame,
   startLook,
   startTimes,
+  type SceneTimes,
   type StartTimes,
 } from "./render/start";
 import {
@@ -27,13 +37,16 @@ import {
 // Spec 4.2: wires the layers together and runs the loop.
 // After a long pause (a hidden tab), catch up at most this much game time.
 const MAX_FRAME_MS = 100;
+// Spec 2.11: how long a cleared campaign level stays drawn before the level screen.
+const CLEARING_MS = 600;
 
 const TITLE = `Vermaze 82 v${__APP_VERSION__}`;
 
-// Spec 2.7 and 3: what is stored locally: the last skill level started, and the best score
-// for each skill level.
+// Spec 2.7, 2.11 and 3: what is stored locally: the last skill level started, the best score
+// for each skill level and the best campaign score.
 const SKILL_KEY = "vermaze-82.skill";
 const bestKey = (skill: string): string => `vermaze-82.best.${skill}`;
+const CAMPAIGN_KEY = "vermaze-82.best-campaign";
 // Spec 3: mute is stored locally too, as MUTED; anything else stored means sound is on.
 const MUTE_KEY = "vermaze-82.mute";
 const MUTED = "on";
@@ -61,9 +74,10 @@ function loadSkill(): string {
   return skill !== null && isSkill(skill) ? skill : "A1";
 }
 
-// Spec 2.7 and 3: the best score stored for `skill`, 0 if there is none.
-function loadBest(skill: string): number {
-  const best = load(bestKey(skill));
+// Spec 2.7, 2.11 and 3: the best score stored at `key`, 0 if there is none or it is not a
+// whole number.
+function loadBest(key: string): number {
+  const best = load(key);
   return best !== null && /^\d+$/.test(best) ? Number(best) : 0;
 }
 
@@ -75,12 +89,12 @@ function seedFrom(value: string | null): number | undefined {
   return seed <= 2 ** 32 - 1 ? seed : undefined;
 }
 
-// Spec 3.1: the window around the start screen's frame, and its background.
+// Spec 3.1 and 3.4: the window around the start and level screens' frame, and its background.
 const START_BACKGROUND = "#05070d";
 
-// Spec 3 and 3.1: sizes `canvas` to the window. The start screen (`start`) fills it at the
-// display's device-pixel resolution; the other screens are the view of the maze plus one HUD
-// row, scaled in whole-number steps to fit it.
+// Spec 3, 3.1 and 3.4: sizes `canvas` to the window. The start and level screens (`start`)
+// fill it at the display's device-pixel resolution; the other screens are the view of the
+// maze plus one HUD row, scaled in whole-number steps to fit it.
 function fit(canvas: HTMLCanvasElement, start: boolean): void {
   const { innerWidth, innerHeight, devicePixelRatio } = window;
   const size = (width: number, height: number, scale: number): void => {
@@ -165,13 +179,26 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   const wonAtOnce = params.get("won") === "1";
 
   // Spec 3: start -> title -> playing <-> paused -> won or game over ("ended") -> playing or
-  // start.
-  let screen: "start" | "title" | "playing" | "paused" | "ended" = "start";
+  // start. Spec 2.11: in a campaign, a cleared level is drawn for 600 ms ("clearing") before
+  // the level screen ("level"), which leads to the next level.
+  let screen:
+    "start" | "title" | "playing" | "paused" | "ended" | "clearing" | "level" =
+    "start";
   let skill = loadSkill();
-  // The best score for `skill`; on the won and game-over screens, including this game.
-  let best = loadBest(skill);
+  // The best score for `skill`; on the won and game-over screens, including this game, or in a
+  // campaign the best campaign score.
+  let best = loadBest(bestKey(skill));
   let newBest = false;
+  // Spec 2.11: the best campaign score, shown on the title.
+  let campaignBest = loadBest(CAMPAIGN_KEY);
   let state: GameState | undefined;
+  // Spec 2.11: in a campaign, the level played (1 to 78) and its game as it started; undefined
+  // in a single game.
+  let campaign: { level: number; start: GameState } | undefined;
+  // Spec 2.11: the frame time of the first frame drawn after a campaign level was cleared.
+  let clearedAt = 0;
+  // Spec 3.4: what the level screen shows.
+  let levelShown: LevelScreen | undefined;
   // Spec 3: how the sprites look, changed once per tick that runs.
   let looks: Looks | undefined;
   let carriedMs = 0;
@@ -182,13 +209,15 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   let last: number | undefined;
   // Spec 3: sound starts muted only when storage holds the game's own muted value.
   let muted = load(MUTE_KEY) === MUTED;
-  // Spec 3.1: the start screen's random times, the frame time its time counts from (none
-  // before its first frame) and its time in ms.
+  // Spec 3.1 and 3.4: the start and level screens' random times, and the frame time the screen
+  // shown counts from (none before its first frame) and its time in ms.
   let times: StartTimes = startTimes(Math.random);
-  let startFrom: number | undefined;
-  let startMs = 0;
+  let levelAt: SceneTimes = levelTimes(Math.random);
+  let screenFrom: number | undefined;
+  let screenMs = 0;
 
-  const refit = (): void => fit(canvas, screen === "start");
+  const refit = (): void =>
+    fit(canvas, screen === "start" || screen === "level");
   refit();
   window.addEventListener("resize", refit);
 
@@ -197,24 +226,78 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   const showStart = (): void => {
     screen = "start";
     times = startTimes(Math.random);
-    startFrom = undefined;
-    startMs = 0;
+    screenFrom = undefined;
+    screenMs = 0;
     explosions = [];
     refit();
   };
 
-  // Spec 2.1, 3 and 4.3: a new game at the skill level shown, from a new seed unless the URL
-  // gives one.
-  const start = (): void => {
-    save(SKILL_KEY, skill);
+  // Spec 2.1, 3 and 4.3: a new game at `gameSkill` starting from `score`, from a new seed
+  // unless the URL gives one.
+  const newGame = (gameSkill: string, score: number): GameState => {
     const gameSeed = seed ?? Math.floor(Math.random() * 2 ** 32);
-    const game = createGame(gameSeed, skill);
+    const game = createGame(gameSeed, gameSkill, score);
     // A new game has no Mazerats yet.
-    state = wonAtOnce ? { ...game, nests: [] } : game;
+    const started = wonAtOnce ? { ...game, nests: [] } : game;
+    state = started;
     looks = startLooks(gameSeed);
     carriedMs = 0;
     explosions = [];
     screen = "playing";
+    refit();
+    return started;
+  };
+
+  // Spec 3: a single game at the skill level shown, which is stored as the last one started.
+  const start = (): void => {
+    save(SKILL_KEY, skill);
+    campaign = undefined;
+    newGame(skill, 0);
+  };
+
+  // Spec 2.11: campaign level n, from the campaign score.
+  const playLevel = (level: number, score: number): void => {
+    campaign = { level, start: newGame(levelSkill(level), score) };
+  };
+
+  // Spec 2.7, 2.11 and 3: `score` is stored at `key` if it is a new best.
+  const record = (key: string, score: number): void => {
+    const before = loadBest(key);
+    newBest = score > before;
+    if (newBest) save(key, String(score));
+    best = Math.max(before, score);
+  };
+
+  // Spec 2.11 and 3: leaving the game for the start screen stores nothing for its skill level;
+  // leaving a campaign stores a new best campaign score.
+  const leave = (): void => {
+    if (campaign !== undefined && state !== undefined) {
+      record(CAMPAIGN_KEY, state.score);
+    }
+    showStart();
+  };
+
+  // Spec 3.4: the level screen for the campaign level just cleared, its time from 0 and its
+  // random times drawn again.
+  const showLevel = (): void => {
+    if (campaign === undefined || state === undefined) return;
+    levelShown = {
+      level: campaign.level,
+      stats: levelStats(campaign.start, state),
+      total: state.score,
+    };
+    screen = "level";
+    levelAt = levelTimes(Math.random);
+    screenFrom = undefined;
+    screenMs = 0;
+    explosions = [];
+    refit();
+  };
+
+  // Spec 2.8 and 3: M toggles mute, which is stored.
+  const toggleMute = (): void => {
+    muted = !muted;
+    save(MUTE_KEY, muted ? MUTED : "off");
   };
 
   // Spec 2.8 and 3: the keys that change the screen, by `KeyboardEvent.key`.
@@ -223,32 +306,49 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       // Spec 3.1: Space or Enter goes on to the title; every other key does nothing.
       if (key === " " || key === "Enter") {
         screen = "title";
-        best = loadBest(skill);
+        best = loadBest(bestKey(skill));
+        campaignBest = loadBest(CAMPAIGN_KEY);
         refit();
       }
     } else if (screen === "title") {
       if (/^[a-z]$/i.test(key)) skill = key.toUpperCase() + skill[1];
       else if (/^[1-9]$/.test(key)) skill = skill[0] + key;
       else if (key === "Enter") start();
-      best = loadBest(skill);
+      // Spec 2.11: Space starts a campaign at A1, whatever skill level is shown.
+      else if (key === " ") playLevel(1, 0);
+      best = loadBest(bestKey(skill));
+    } else if (screen === "level") {
+      const action = levelKey(key, screenMs);
+      if (action === "mute") toggleMute();
+      else if (action === "start") leave();
+      else if (action === "next" && campaign !== undefined && state) {
+        playLevel(campaign.level + 1, state.score);
+      }
     } else if (key.toUpperCase() === "M") {
       // Spec 2.8 and 3: mute on every screen but the start screen and the title, without changing the screen.
-      muted = !muted;
-      save(MUTE_KEY, muted ? MUTED : "off");
+      toggleMute();
     } else if (screen === "ended") {
-      if (key === "Enter" || key.toUpperCase() === "R") start();
-      else if (key === "Escape") showStart();
-    } else if (key === "Escape" || key.toUpperCase() === "P") {
+      if (key === "Enter" || key.toUpperCase() === "R") {
+        // Spec 2.11: after a campaign's game over, a new campaign from A1.
+        if (campaign === undefined) start();
+        else playLevel(1, 0);
+      } else if (key === "Escape") showStart();
+    } else if (screen === "paused" && key.toUpperCase() === "Q") {
+      // Spec 3: Q while paused quits the game.
+      leave();
+    } else if (
+      screen !== "clearing" &&
+      (key === "Escape" || key.toUpperCase() === "P")
+    ) {
+      // Spec 2.11: in the 600 ms after a campaign level is cleared, only M acts.
       screen = screen === "playing" ? "paused" : "playing";
     }
   };
 
-  // Spec 2.7 and 3: at the end of a game, its score is stored if it is a new best.
+  // Spec 2.7, 2.11 and 3: at the end of a game, its score is stored if it is a new best for
+  // its skill level, or in a campaign for the campaign.
   const end = (score: number): void => {
-    const before = loadBest(skill);
-    newBest = score > before;
-    if (newBest) save(bestKey(skill), String(score));
-    best = Math.max(before, score);
+    record(campaign === undefined ? bestKey(skill) : CAMPAIGN_KEY, score);
     screen = "ended";
   };
 
@@ -256,17 +356,22 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   let label = "";
   const show = (): void => {
     let text: string[];
-    if (screen === "start") {
-      // Spec 3.1: the frame scaled to fit the canvas and centred, on the background.
+    if (screen === "start" || screen === "level") {
+      // Spec 3.1 and 3.4: the frame scaled to fit the canvas and centred, on the background.
       const frame = startFrame(canvas.width, canvas.height);
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = START_BACKGROUND;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(frame.scale, 0, 0, frame.scale, frame.x, frame.y);
-      drawStart(ctx, startLook(times, startMs));
+      if (screen === "level" && levelShown !== undefined) {
+        drawLevel(ctx, levelShown, levelLook(levelAt, screenMs));
+        text = levelLines(levelShown);
+      } else {
+        drawStart(ctx, startLook(times, screenMs));
+        text = [...START_LINES];
+      }
       ctx.restore();
-      text = [...START_LINES];
     } else if (
       screen === "title" ||
       state === undefined ||
@@ -279,6 +384,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
         "Type a letter and a digit to change the skill level",
         "Arrow keys move, Space faster, W A S D fire, P pause, M mute",
         "Press Enter to start",
+        `Space: campaign A1 to Z9, best ${campaignBest}`,
       ];
       drawTitle(ctx, text);
     } else {
@@ -294,7 +400,10 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       const hud = [
         `Score: ${state.score}`,
         `Lives: ${state.lives}`,
-        `Skill: ${skill}`,
+        // Spec 3: in a campaign, the skill level is followed by the level's number of 78.
+        campaign === undefined
+          ? `Skill: ${state.skill}`
+          : `Skill: ${state.skill} ${campaign.level}/${CAMPAIGN_LEVELS}`,
         `Nests: ${state.nests.length}`,
         // Spec 3: the enemies left are the Mazerats and the ghosts.
         `Enemies: ${state.mazerats.length + state.ghosts.length}`,
@@ -302,7 +411,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       drawHud(ctx, hud);
       text = [hud];
       if (screen === "paused") {
-        const panel = ["Paused", "P or Esc to resume"];
+        const panel = ["Paused", "P or Esc to resume, Q to quit"];
         drawPanel(ctx, panel);
         text = [...panel, hud];
       } else if (screen === "ended") {
@@ -311,7 +420,12 @@ if (canvas && ctx && params.get("preview") === "sprites") {
           `Score: ${state.score}`,
           `Best: ${best}`,
           ...(newBest ? ["New best!"] : []),
-          "Enter or R to play again, Esc for the start screen",
+          ...(campaign === undefined
+            ? ["Enter or R to play again, Esc for the start screen"]
+            : [
+                `Campaign level ${state.skill} (${campaign.level} of ${CAMPAIGN_LEVELS})`,
+                "Enter or R for a new campaign, Esc for the start screen",
+              ]),
         ];
         drawPanel(ctx, panel);
         text = panel;
@@ -343,10 +457,11 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   const frame = (now: number): void => {
     const elapsed = last === undefined ? 0 : Math.min(now - last, MAX_FRAME_MS);
     last = now;
-    // Spec 3.1: the start screen's time, from the first frame after it was shown.
-    if (screen === "start") {
-      startFrom ??= now;
-      startMs = now - startFrom;
+    // Spec 3.1 and 3.4: the start or level screen's time, from the first frame after it was
+    // shown.
+    if (screen === "start" || screen === "level") {
+      screenFrom ??= now;
+      screenMs = now - screenFrom;
     }
     // Spec 4.3: no tick runs while paused.
     if (screen === "playing" && state !== undefined && looks !== undefined) {
@@ -370,7 +485,18 @@ if (canvas && ctx && params.get("preview") === "sprites") {
           playSound(sound);
         }
       }
-      if (state.cleared || state.gameOver) end(state.score);
+      if (state.cleared && campaign !== undefined) {
+        // Spec 2.11: the cleared level stays drawn for 600 ms from this frame.
+        screen = "clearing";
+        clearedAt = now;
+      } else if (state.cleared || state.gameOver) end(state.score);
+    }
+    if (screen === "clearing" && now - clearedAt >= CLEARING_MS) {
+      // Spec 2.11: then the level screen, or after Z9 (until the celebration screen, WP 27)
+      // the start screen.
+      if (campaign !== undefined && campaign.level < CAMPAIGN_LEVELS) {
+        showLevel();
+      } else leave();
     }
     show();
     requestAnimationFrame(frame);

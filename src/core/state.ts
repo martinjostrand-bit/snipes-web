@@ -149,8 +149,13 @@ export interface GameState {
 }
 
 // Spec 2.3 and 2.6: a new game at a skill level such as "A1"; anything other than a letter
-// A to Z followed by a digit 1 to 9 is a RangeError.
-export function createGame(seed: number, skill = DEFAULT_SKILL): GameState {
+// A to Z followed by a digit 1 to 9 is a RangeError. Spec 2.11: a campaign level's game starts
+// with its score at the campaign score, `score`.
+export function createGame(
+  seed: number,
+  skill = DEFAULT_SKILL,
+  score = 0,
+): GameState {
   checkSkill(skill);
   const [maze, afterMaze] = generateMazeFrom(createRng(seed));
   const vermazer = { x: START_X, y: START_Y, wait: 0 };
@@ -174,7 +179,7 @@ export function createGame(seed: number, skill = DEFAULT_SKILL): GameState {
     mazeratShots: [],
     lives: startLives(skill),
     respawn: 0,
-    score: 0,
+    score,
     enemiesKilled: 0,
     cleared: false,
     gameOver: false,

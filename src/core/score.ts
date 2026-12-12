@@ -9,7 +9,7 @@ export const GHOST_POINTS = 10;
 const LIFE_BONUS = 100;
 const SECOND_BONUS = 5;
 const BONUS_SECONDS = 5 * 60;
-const TICKS_PER_SECOND = 60;
+export const TICKS_PER_SECOND = 60;
 
 // Spec 2.7: the bonus for clearing a level with `lives` left after `ticks` ticks.
 export function levelBonus(lives: number, ticks: number): number {
