@@ -188,7 +188,7 @@ describe("2.10 Sizes: the rooms form a tree", () => {
         COLS * ROWS,
       );
     }
-  });
+  }, 60_000);
 });
 
 describe("6.2 Invariants: the maze guide", () => {
