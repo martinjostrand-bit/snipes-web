@@ -237,3 +237,68 @@ describe("6.2 Invariants / 2.11 Campaign: campaigns with levels played", () => {
     SLOW,
   );
 });
+
+// Spec 2.11, 3.4 and 9.1 WP 27: the campaign's totals, shown on the celebration screen, are the
+// sums of each statistic over the levels cleared, as `campaignTotals(levels)` in
+// src/core/campaign.ts gives them from each level's `levelStats` (see
+// tests/unit/celebration.test.ts), and its total points are the campaign score.
+describe("2.11 Campaign: the campaign's totals over a completed campaign", () => {
+  it(
+    "with ?won=1, over the 78 levels: no enemies, nests, time or shots, and the campaign score as the points",
+    () => {
+      const played = playCampaign(
+        (n) => 2000 + n,
+        () => true,
+        () => [NO_INPUT],
+        10,
+      );
+      expect(played.ending).toBe("complete");
+      const totals = campaign.campaignTotals(
+        played.levels.map((level) =>
+          campaign.levelStats(level.start, level.end),
+        ),
+      );
+      expect(totals).toEqual({
+        enemiesKilled: 0,
+        nestsDestroyed: 0,
+        seconds: 0,
+        shotsFired: 0,
+        points: 26 * (2000 + 2000 + 1700),
+      });
+      expect(totals.points).toBe(played.score);
+    },
+    SLOW,
+  );
+
+  it(
+    "with a level played for real after levels won at once, the sums of the levels' statistics",
+    () => {
+      // Levels 1 to 4 won at once, level 5 (B5) played for five minutes.
+      const played = playCampaign(
+        (n) => 300 + n,
+        (n) => n !== 5,
+        (n) => inputLog(300 + n, 5 * MINUTE),
+        5 * MINUTE,
+      );
+      expect(played.levels.length).toBeGreaterThanOrEqual(5);
+      const stats = played.levels.map((level) =>
+        campaign.levelStats(level.start, level.end),
+      );
+      const sum = (pick: (s: (typeof stats)[number]) => number): number =>
+        stats.reduce((total, s) => total + pick(s), 0);
+      // The level played for real fired shots and took time.
+      expect(sum((s) => s.shotsFired)).toBeGreaterThan(0);
+      expect(sum((s) => s.seconds)).toBeGreaterThan(0);
+      expect(campaign.campaignTotals(stats)).toEqual({
+        enemiesKilled: sum((s) => s.enemiesKilled),
+        nestsDestroyed: sum((s) => s.nestsDestroyed),
+        seconds: sum((s) => s.seconds),
+        shotsFired: sum((s) => s.shotsFired),
+        points: sum((s) => s.points),
+      });
+      // The levels' points add up to the score the last of them ended with.
+      expect(sum((s) => s.points)).toBe(played.score);
+    },
+    SLOW,
+  );
+});
