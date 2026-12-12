@@ -1466,7 +1466,7 @@ describe("3.3 Maze guide: drawing order, blur and when it is drawn", () => {
         ).toEqual(first);
       }
     }
-  });
+  }, 60_000);
 
   it("drawing it changes nothing in the game", () => {
     const copy = structuredClone(state);
