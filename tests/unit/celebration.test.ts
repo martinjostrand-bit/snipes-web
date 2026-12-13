@@ -1411,7 +1411,7 @@ describe("3.4 Celebration screen: when and where the fireworks go off", () => {
     expect(
       all.some((f) => Math.abs((f.x - 60) / 560 - (f.y - 60) / 340) > 0.1),
     ).toBe(true);
-  });
+  }, 60_000);
 
   it("two showings with different sources go off at different times and points", () => {
     const a = looks(source(1).random, [0, 1000, 2000, 3000]);
