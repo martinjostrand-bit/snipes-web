@@ -24,7 +24,7 @@ const FADE_STEP = 150;
 const FADE_MS = 250;
 // Spec 3.4: Space and Enter act only from this time, so that a key pressed in the last moments
 // of play does not skip the screen.
-const KEYS_FROM_MS = 500;
+export const KEYS_FROM_MS = 500;
 
 // Spec 3.4: the level just cleared, its number n from 1 to 78, its statistics (2.11) and the
 // campaign score.
@@ -35,7 +35,7 @@ export interface LevelScreen {
 }
 
 // Spec 3.4: a time as minutes, a colon and two-digit seconds, with no hours.
-function time(seconds: number): string {
+export function time(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
@@ -55,7 +55,7 @@ const heading = ({ level }: LevelScreen): string =>
   `LEVEL ${levelSkill(level)} CLEARED`;
 const ofLevels = ({ level }: LevelScreen): string =>
   `LEVEL ${level} OF ${CAMPAIGN_LEVELS}`;
-const CONTINUE = "PRESS SPACE TO CONTINUE";
+export const CONTINUE = "PRESS SPACE TO CONTINUE";
 
 // Spec 3.4: the level screen's text lines, which joined by "; " are its accessible name.
 export function levelLines(screen: LevelScreen): string[] {
@@ -105,16 +105,35 @@ export function drawLevel(
   write(ctx, heading(screen), 340, 64, 28, ACCENT, 4, "center");
   write(ctx, ofLevels(screen), 340, 98, 13, LIGHT, 4, "center");
   drawScene(ctx, 170, look);
-  rows(screen).forEach(([label, value], k) => {
-    const y = ROWS_Y + ROW_GAP * k;
-    const total = k === 5;
-    ctx.globalAlpha = look.rows[k];
+  drawRows(ctx, rows(screen), ROWS_Y, look.rows);
+  drawContinue(ctx, look.text);
+  ctx.restore();
+}
+
+// Spec 3.4: the statistic rows from y `top`, 25 px apart, each at its opacity in `opacities`;
+// the last is "Total points".
+export function drawRows(
+  ctx: CanvasRenderingContext2D,
+  rows: readonly [string, string][],
+  top: number,
+  opacities: readonly number[],
+): void {
+  rows.forEach(([label, value], k) => {
+    const y = top + ROW_GAP * k;
+    const total = k === rows.length - 1;
+    ctx.globalAlpha = opacities[k];
     write(ctx, label, 190, y, 16, total ? ACCENT : LIGHT, 0, "left");
     write(ctx, value, 490, y, 16, total ? ACCENT : WHITE, 0, "right");
   });
-  ctx.globalAlpha = look.text;
+}
+
+// Spec 3.4: "PRESS SPACE TO CONTINUE" at its opacity.
+export function drawContinue(
+  ctx: CanvasRenderingContext2D,
+  opacity: number,
+): void {
+  ctx.globalAlpha = opacity;
   write(ctx, CONTINUE, 340, 418, 16, ACCENT, 4, "center");
-  ctx.restore();
 }
 
 // Spec 2.8 and 3.4: what a key press does on the level screen at `t` ms, by

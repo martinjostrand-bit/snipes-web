@@ -1,8 +1,23 @@
-import { CAMPAIGN_LEVELS, levelSkill, levelStats } from "./core/campaign";
+import {
+  CAMPAIGN_LEVELS,
+  campaignTotals,
+  levelSkill,
+  levelStats,
+  type LevelStats,
+} from "./core/campaign";
 import { advance, TICK_MS } from "./core/loop";
 import { isSkill } from "./core/skill";
 import { createGame, type GameState } from "./core/state";
 import { inputFromKeys } from "./input/keyboard";
+import {
+  celebrationKey,
+  celebrationLines,
+  celebrationLook,
+  celebrationTimes,
+  drawCelebration,
+  type CelebrationScreen,
+  type CelebrationTimes,
+} from "./render/celebration";
 import {
   drawLevel,
   levelKey,
@@ -89,12 +104,13 @@ function seedFrom(value: string | null): number | undefined {
   return seed <= 2 ** 32 - 1 ? seed : undefined;
 }
 
-// Spec 3.1 and 3.4: the window around the start and level screens' frame, and its background.
+// Spec 3.1 and 3.4: the window around the frame of the start, level and celebration screens,
+// and its background.
 const START_BACKGROUND = "#05070d";
 
-// Spec 3, 3.1 and 3.4: sizes `canvas` to the window. The start and level screens (`start`)
-// fill it at the display's device-pixel resolution; the other screens are the view of the
-// maze plus one HUD row, scaled in whole-number steps to fit it.
+// Spec 3, 3.1 and 3.4: sizes `canvas` to the window. The start, level and celebration screens
+// (`start`) fill it at the display's device-pixel resolution; the other screens are the view of
+// the maze plus one HUD row, scaled in whole-number steps to fit it.
 function fit(canvas: HTMLCanvasElement, start: boolean): void {
   const { innerWidth, innerHeight, devicePixelRatio } = window;
   const size = (width: number, height: number, scale: number): void => {
@@ -180,10 +196,17 @@ if (canvas && ctx && params.get("preview") === "sprites") {
 
   // Spec 3: start -> title -> playing <-> paused -> won or game over ("ended") -> playing or
   // start. Spec 2.11: in a campaign, a cleared level is drawn for 600 ms ("clearing") before
-  // the level screen ("level"), which leads to the next level.
+  // the level screen ("level"), which leads to the next level, or after Z9 the celebration
+  // screen ("celebration"), which leads to the start screen.
   let screen:
-    "start" | "title" | "playing" | "paused" | "ended" | "clearing" | "level" =
-    "start";
+    | "start"
+    | "title"
+    | "playing"
+    | "paused"
+    | "ended"
+    | "clearing"
+    | "level"
+    | "celebration" = "start";
   let skill = loadSkill();
   // The best score for `skill`; on the won and game-over screens, including this game, or in a
   // campaign the best campaign score.
@@ -195,10 +218,13 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   // Spec 2.11: in a campaign, the level played (1 to 78) and its game as it started; undefined
   // in a single game.
   let campaign: { level: number; start: GameState } | undefined;
+  // Spec 2.11: the statistics of the campaign's levels cleared so far.
+  let cleared: LevelStats[] = [];
   // Spec 2.11: the frame time of the first frame drawn after a campaign level was cleared.
   let clearedAt = 0;
-  // Spec 3.4: what the level screen shows.
+  // Spec 3.4: what the level and celebration screens show.
   let levelShown: LevelScreen | undefined;
+  let celebrationShown: CelebrationScreen | undefined;
   // Spec 3: how the sprites look, changed once per tick that runs.
   let looks: Looks | undefined;
   let carriedMs = 0;
@@ -209,15 +235,18 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   let last: number | undefined;
   // Spec 3: sound starts muted only when storage holds the game's own muted value.
   let muted = load(MUTE_KEY) === MUTED;
-  // Spec 3.1 and 3.4: the start and level screens' random times, and the frame time the screen
-  // shown counts from (none before its first frame) and its time in ms.
+  // Spec 3.1 and 3.4: the random times of the start, level and celebration screens, and the
+  // frame time the screen shown counts from (none before its first frame) and its time in ms.
   let times: StartTimes = startTimes(Math.random);
   let levelAt: SceneTimes = levelTimes(Math.random);
+  let celebrationAt: CelebrationTimes = celebrationTimes(Math.random);
   let screenFrom: number | undefined;
   let screenMs = 0;
 
-  const refit = (): void =>
-    fit(canvas, screen === "start" || screen === "level");
+  // Spec 3.1 and 3.4: the screens drawn in the start screen's frame.
+  const framed = (): boolean =>
+    screen === "start" || screen === "level" || screen === "celebration";
+  const refit = (): void => fit(canvas, framed());
   refit();
   window.addEventListener("resize", refit);
 
@@ -257,6 +286,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
 
   // Spec 2.11: campaign level n, from the campaign score.
   const playLevel = (level: number, score: number): void => {
+    if (level === 1) cleared = [];
     campaign = { level, start: newGame(levelSkill(level), score) };
   };
 
@@ -277,21 +307,36 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     showStart();
   };
 
-  // Spec 3.4: the level screen for the campaign level just cleared, its time from 0 and its
-  // random times drawn again.
-  const showLevel = (): void => {
-    if (campaign === undefined || state === undefined) return;
-    levelShown = {
-      level: campaign.level,
-      stats: levelStats(campaign.start, state),
-      total: state.score,
-    };
-    screen = "level";
-    levelAt = levelTimes(Math.random);
+  // Spec 3.4: `shown`, the level or celebration screen, its time from 0.
+  const showScreen = (shown: "level" | "celebration"): void => {
+    screen = shown;
     screenFrom = undefined;
     screenMs = 0;
     explosions = [];
     refit();
+  };
+
+  // Spec 2.11 and 3.4: after the campaign level just cleared, the level screen for it, or after
+  // Z9 the celebration screen with the campaign's totals, which stores a new best campaign
+  // score. Each has its random times drawn again.
+  const showCleared = (): void => {
+    if (campaign === undefined || state === undefined) return;
+    const stats = levelStats(campaign.start, state);
+    cleared.push(stats);
+    if (campaign.level < CAMPAIGN_LEVELS) {
+      levelShown = { level: campaign.level, stats, total: state.score };
+      levelAt = levelTimes(Math.random);
+      showScreen("level");
+      return;
+    }
+    celebrationShown = {
+      totals: campaignTotals(cleared),
+      total: state.score,
+      best: loadBest(CAMPAIGN_KEY),
+    };
+    record(CAMPAIGN_KEY, state.score);
+    celebrationAt = celebrationTimes(Math.random);
+    showScreen("celebration");
   };
 
   // Spec 2.8 and 3: M toggles mute, which is stored.
@@ -324,6 +369,10 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       else if (action === "next" && campaign !== undefined && state) {
         playLevel(campaign.level + 1, state.score);
       }
+    } else if (screen === "celebration") {
+      const action = celebrationKey(key, screenMs);
+      if (action === "mute") toggleMute();
+      else if (action === "start") showStart();
     } else if (key.toUpperCase() === "M") {
       // Spec 2.8 and 3: mute on every screen but the start screen and the title, without changing the screen.
       toggleMute();
@@ -356,7 +405,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   let label = "";
   const show = (): void => {
     let text: string[];
-    if (screen === "start" || screen === "level") {
+    if (framed()) {
       // Spec 3.1 and 3.4: the frame scaled to fit the canvas and centred, on the background.
       const frame = startFrame(canvas.width, canvas.height);
       ctx.save();
@@ -367,6 +416,13 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       if (screen === "level" && levelShown !== undefined) {
         drawLevel(ctx, levelShown, levelLook(levelAt, screenMs));
         text = levelLines(levelShown);
+      } else if (screen === "celebration" && celebrationShown !== undefined) {
+        drawCelebration(
+          ctx,
+          celebrationShown,
+          celebrationLook(celebrationAt, screenMs),
+        );
+        text = celebrationLines(celebrationShown);
       } else {
         drawStart(ctx, startLook(times, screenMs));
         text = [...START_LINES];
@@ -457,9 +513,9 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   const frame = (now: number): void => {
     const elapsed = last === undefined ? 0 : Math.min(now - last, MAX_FRAME_MS);
     last = now;
-    // Spec 3.1 and 3.4: the start or level screen's time, from the first frame after it was
-    // shown.
-    if (screen === "start" || screen === "level") {
+    // Spec 3.1 and 3.4: the time of the start, level or celebration screen, from the first
+    // frame after it was shown.
+    if (framed()) {
       screenFrom ??= now;
       screenMs = now - screenFrom;
     }
@@ -492,11 +548,8 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       } else if (state.cleared || state.gameOver) end(state.score);
     }
     if (screen === "clearing" && now - clearedAt >= CLEARING_MS) {
-      // Spec 2.11: then the level screen, or after Z9 (until the celebration screen, WP 27)
-      // the start screen.
-      if (campaign !== undefined && campaign.level < CAMPAIGN_LEVELS) {
-        showLevel();
-      } else leave();
+      // Spec 2.11: then the level screen, or after Z9 the celebration screen.
+      showCleared();
     }
     show();
     requestAnimationFrame(frame);

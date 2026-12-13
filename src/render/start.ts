@@ -83,7 +83,7 @@ export function startFrame(
 
 // --- Animation -------------------------------------------------------------------------------
 
-const INTRO_MS = 1750;
+export const INTRO_MS = 1750;
 const FADE_MS = 250;
 const FADE_FROM = [0, 1500] as const;
 const BLINK_MS = 1600;
@@ -124,10 +124,20 @@ export function sceneTimes(random: () => number, from: number): SceneTimes {
   };
 }
 
+// Spec 3.1: when each logo cell starts to fade in, a random time from 0 to 1,500 ms.
+export function logoTimes(random: () => number): number[] {
+  return CELLS.map(() => between(random, FADE_FROM));
+}
+
+// Spec 3.1: each logo cell's opacity at `t` ms, for the times it starts to fade in.
+export function logoLook(cells: readonly number[], t: number): number[] {
+  return cells.map((from) => Math.min(1, Math.max(0, (t - from) / FADE_MS)));
+}
+
 // Spec 3.1: the random times of a new showing: when each logo cell starts to fade in, and when
 // the eyebrows and the glance first show after the intro.
 export function startTimes(random: () => number): StartTimes {
-  const cells = CELLS.map(() => between(random, FADE_FROM));
+  const cells = logoTimes(random);
   return { ...sceneTimes(random, INTRO_MS), cells };
 }
 
@@ -186,9 +196,7 @@ export function startLook(times: StartTimes, t: number): StartLook {
   const scene = sceneLook(times, t, INTRO_MS);
   return {
     ...scene,
-    cells: times.cells.map((from) =>
-      Math.min(1, Math.max(0, (t - from) / FADE_MS)),
-    ),
+    cells: logoLook(times.cells, t),
     text: blink(t),
     brows: t < INTRO_MS || scene.brows,
   };
@@ -266,8 +274,11 @@ function head(
   );
 }
 
-// Spec 3.1: the logo, slanted, each cell at its opacity in `cells`.
-function drawLogo(ctx: CanvasRenderingContext2D, cells: readonly number[]) {
+// Spec 3.1 and 3.4: the logo, slanted, each cell at its opacity in `cells`.
+export function drawLogo(
+  ctx: CanvasRenderingContext2D,
+  cells: readonly number[],
+) {
   ctx.save();
   ctx.translate(0, LOGO_MIDDLE);
   ctx.transform(1, 0, -SLANT, 1, 0, 0);
