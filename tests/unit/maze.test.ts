@@ -360,7 +360,9 @@ describe("2.1 Maze: generated from a seed", () => {
       const distinct = new Set(manyMazes().map(({ hash }) => hash));
       expect(distinct.size).toBeGreaterThan(SEED_COUNT - 10);
     },
-    SLOW,
+    // The first test to build the 1,000 mazes: under a full run's load it
+    // has taken more than 120 s.
+    300_000,
   );
 
   it("takes its randomness from the seed, not from Math.random", () => {
