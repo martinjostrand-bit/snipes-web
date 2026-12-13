@@ -23,13 +23,22 @@ import { nestInSight, TICKS_PER_SECOND } from "./game";
 // - won and game over: "You won" or "Game over", the score, the best score for the skill level
 //   and, only when the score is a new best, "New best!";
 // - level screen (2.11, 3.4, WP 26): "LEVEL C5 CLEARED", "LEVEL 8 OF 78", each statistic row's
-//   label and value and "PRESS SPACE TO CONTINUE", joined by "; ".
+//   label and value and "PRESS SPACE TO CONTINUE", joined by "; ";
+// - celebration screen (2.11, 3.4, WP 27): "CAMPAIGN COMPLETE", each statistic row's label and
+//   value, "New best!" when shown and "PRESS SPACE TO CONTINUE", joined by "; ".
 //
 // A label like "Score 120" may have a colon after the word; letters may be in any case. The
 // skill level is a capital letter A to Z followed by a digit 1 to 9, standing alone.
 
 export type Screen =
-  "start" | "title" | "playing" | "paused" | "won" | "over" | "level";
+  | "start"
+  | "title"
+  | "playing"
+  | "paused"
+  | "won"
+  | "over"
+  | "level"
+  | "celebration";
 
 const PAUSED = /\bpaused\b/i;
 const WON = /\byou won\b/i;
@@ -42,10 +51,12 @@ const NESTS = /\bnests\b:?\s*(\d+)/i;
 const ENEMIES = /\b(?:mazerats|enemies)\b:?\s*(\d+)/i;
 const SKILL = /\b([A-Z][1-9])\b/;
 const LEVEL = /\bLEVEL [A-Z][1-9] CLEARED\b/;
+const CELEBRATION = /\bCAMPAIGN COMPLETE\b/;
 
 // Which screen a label shows, or undefined if none.
 export function screenOf(label: string): Screen | undefined {
   if (LEVEL.test(label)) return "level";
+  if (CELEBRATION.test(label)) return "celebration";
   if (PAUSED.test(label)) return "paused";
   if (WON.test(label)) return "won";
   if (OVER.test(label)) return "over";

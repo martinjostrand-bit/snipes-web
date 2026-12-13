@@ -2,6 +2,14 @@
 
 Each release covers one milestone (spec 5.5 and 9). Versions follow semantic versioning.
 
+## 1.2.0 – 2026-12-13 – M7 Explosions, maze guide and campaign
+
+- A destroyed nest now explodes: a ring, eight shards that cycle back through the nest's colours and a flash, for 600 ms, also under the won and game-over panels. A new explosion sound plays for every nest destroyed, wherever it is, in place of the nest-destroyed beep. `?preview=sounds` plays it on key 4.
+- A maze guide at letters A to E: a soft glow on the walls of the next room where the way branches shows which way to turn for the nearest nest.
+- A campaign of 78 levels, A1, A5, A9, B1 … Z9, started with Space on the title. Each level is a new game with its digit's lives that adds to the campaign score, and the HUD shows the level, such as "A5 2/78". After each cleared level a level screen shows its statistics and the total; a game over ends the campaign. The best campaign score is kept in the browser apart from the best scores per skill level.
+- Clearing Z9 completes the campaign with a celebration screen: fireworks of nest explosions, the VERMAZE logo, the campaign's totals and "New best!" for a new best campaign score.
+- Q while paused quits to the start screen.
+
 ## 1.1.0 – 2026-12-07 – M6 New name, start screen, shots and sound
 
 - The game is now called Vermaze 82: you play the Vermazer and shoot the Mazerats and the nests that spawn them. The page title, the title screen and the HUD use the new names. The best scores, skill level and mute stored by 1.0 are not carried over.

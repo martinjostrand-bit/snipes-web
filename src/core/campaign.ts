@@ -32,3 +32,16 @@ export function levelStats(start: GameState, end: GameState): LevelStats {
     points: end.score - start.score,
   };
 }
+
+// Spec 2.11: the campaign's totals, the sums of each statistic over the levels cleared.
+export function campaignTotals(levels: readonly LevelStats[]): LevelStats {
+  const sum = (pick: (level: LevelStats) => number): number =>
+    levels.reduce((total, level) => total + pick(level), 0);
+  return {
+    enemiesKilled: sum((level) => level.enemiesKilled),
+    nestsDestroyed: sum((level) => level.nestsDestroyed),
+    seconds: sum((level) => level.seconds),
+    shotsFired: sum((level) => level.shotsFired),
+    points: sum((level) => level.points),
+  };
+}
