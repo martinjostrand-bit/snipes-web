@@ -38,7 +38,10 @@ import {
   type StartTimes,
 } from "./render/start";
 import {
+  buildUpLook,
+  buildUpTimes,
   CELL_PX,
+  dissolveTimes,
   drawGame,
   drawHud,
   drawPanel,
@@ -47,6 +50,7 @@ import {
   nestExplosions,
   VIEW_COLS,
   VIEW_ROWS,
+  type VermazerEffect,
 } from "./render/view";
 
 // Spec 4.2: wires the layers together and runs the loop.
@@ -232,6 +236,10 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   // began at, and the time of the last frame. They run on whatever the screen shows, until the
   // game is left or a new one starts.
   let explosions: { x: number; y: number; from: number }[] = [];
+  // Spec 3: the Vermazer's dissolve or build-up running, with the frame time it began at; it
+  // runs on and is dropped as the explosions are.
+  let vermazerEffect:
+    (Omit<VermazerEffect, "ms"> & { from: number }) | undefined;
   let last: number | undefined;
   // Spec 3: sound starts muted only when storage holds the game's own muted value.
   let muted = load(MUTE_KEY) === MUTED;
@@ -258,6 +266,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     screenFrom = undefined;
     screenMs = 0;
     explosions = [];
+    vermazerEffect = undefined;
     refit();
   };
 
@@ -272,6 +281,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     looks = startLooks(gameSeed);
     carriedMs = 0;
     explosions = [];
+    vermazerEffect = undefined;
     screen = "playing";
     refit();
     return started;
@@ -313,6 +323,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     screenFrom = undefined;
     screenMs = 0;
     explosions = [];
+    vermazerEffect = undefined;
     refit();
   };
 
@@ -452,6 +463,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
         carriedMs / TICK_MS,
         looks,
         explosions.map(({ x, y, from }) => ({ x, y, ms: now - from })),
+        vermazerEffect && { ...vermazerEffect, ms: now - vermazerEffect.from },
       );
       const hud = [
         `Score: ${state.score}`,
@@ -534,6 +546,33 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       // after them.
       for (const centre of nestExplosions(before, state)) {
         explosions.push({ ...centre, from: now });
+      }
+      // Spec 3: the Vermazer dissolves from the first frame after a tick it died on, and builds
+      // up from the first frame after a tick it respawned on. A death during a build-up
+      // dissolves only the squares the build-up had started.
+      let previous = before;
+      for (const s of ticked) {
+        if (previous.respawn === 0 && s.respawn > 0) {
+          const building =
+            vermazerEffect?.kind === "buildUp" ? vermazerEffect : undefined;
+          vermazerEffect = {
+            kind: "dissolve",
+            starts: dissolveTimes(Math.random),
+            from: now,
+            shown: building
+              ? buildUpLook(building.starts, now - building.from).map(
+                  (square) => square !== undefined,
+                )
+              : undefined,
+          };
+        } else if (previous.respawn > 0 && s.respawn === 0) {
+          vermazerEffect = {
+            kind: "buildUp",
+            starts: buildUpTimes(Math.random),
+            from: now,
+          };
+        }
+        previous = s;
       }
       // Spec 3.2: the sounds for what happened in the frame's ticks, unless muted.
       if (playSound !== undefined && !muted) {

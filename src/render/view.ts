@@ -94,13 +94,15 @@ export function drawnPositions(
 // with the Vermazer in the middle, `alpha` of a tick after `state` (see drawnPositions). One
 // maze cell is one square character cell on the canvas. The Vermazer, Mazerats and ghosts are
 // drawn with their `looks` (sprites.ts), given the same `state`. Each of the nest `explosions`
-// running, its centre in maze cells and its time in ms, is drawn over the nests.
+// running, its centre in maze cells and its time in ms, is drawn over the nests. The Vermazer's
+// dissolve or build-up running, if any, is drawn in its place (see VermazerEffect).
 export function drawGame(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   alpha: number,
   looks: Looks,
   explosions: readonly { x: number; y: number; ms: number }[] = [],
+  vermazer?: VermazerEffect,
 ): void {
   const { maze } = state;
   const drawn = drawnPositions(state, alpha);
@@ -160,12 +162,125 @@ export function drawGame(
       drawMazeratShot(ctx, shot),
     );
   });
-  // Spec 2.2: the Vermazer is not shown while it is out of play, between death and respawn.
-  if (state.respawn === 0) {
-    ctx.translate(VERMAZER_COL * CELL_PX, (VERMAZER_ROW + 1) * CELL_PX);
+  // Spec 2.2 and 3: the Vermazer is not shown while it is out of play, between death and
+  // respawn, apart from its dissolve; in play it is drawn whole, or building up for 400 ms.
+  ctx.translate(VERMAZER_COL * CELL_PX, (VERMAZER_ROW + 1) * CELL_PX);
+  if (state.respawn > 0) {
+    if (vermazer?.kind === "dissolve") {
+      drawSquares(
+        ctx,
+        state.aim,
+        { blinking: false, brows: false },
+        dissolveLook(vermazer.starts, vermazer.ms, vermazer.shown),
+      );
+    }
+  } else if (vermazer?.kind === "buildUp" && vermazer.ms < BUILD_UP_MS) {
+    drawSquares(
+      ctx,
+      state.aim,
+      { blinking: vermazerLook(looks).blinking, brows: false },
+      buildUpLook(vermazer.starts, vermazer.ms),
+    );
+  } else {
     drawVermazer(ctx, state.aim, vermazerLook(looks));
   }
   ctx.restore();
+}
+
+// Spec 3: the Vermazer's dissolve or build-up running: its squares' start times, its time in ms
+// and, for a dissolve begun during a build-up, which squares were shown then.
+export interface VermazerEffect {
+  readonly kind: "dissolve" | "buildUp";
+  readonly starts: readonly number[];
+  readonly ms: number;
+  readonly shown?: readonly boolean[];
+}
+
+// Spec 3: the Vermazer's 4 x 4 cells are split into 8 x 8 squares, numbered row by row from the
+// top-left. A dissolve's squares start a random 0 to 400 ms in and take 200 ms; a build-up's a
+// random 0 to 250 ms in and take 150 ms.
+const SQUARES = 8;
+const SQUARE_PX = (VERMAZER_SIZE * CELL_PX) / SQUARES;
+const DISSOLVE_SPREAD = 400;
+const DISSOLVE_FADE = 200;
+const BUILD_UP_SPREAD = 250;
+const BUILD_UP_GROW = 150;
+const BUILD_UP_MS = 400;
+
+type SquareLook = { scale: number; opacity: number } | undefined;
+
+// Spec 3: the start times of the squares of a dissolve and of a build-up, from `random`.
+export function dissolveTimes(random: () => number): number[] {
+  return Array.from(
+    { length: SQUARES * SQUARES },
+    () => random() * DISSOLVE_SPREAD,
+  );
+}
+
+export function buildUpTimes(random: () => number): number[] {
+  return Array.from(
+    { length: SQUARES * SQUARES },
+    () => random() * BUILD_UP_SPREAD,
+  );
+}
+
+// Spec 3: each square of a dissolve `ms` after it began, its start times `starts`: whole before
+// its start, shrinking and fading for 200 ms, then not drawn (undefined). A square not `shown`
+// when the dissolve began is never drawn.
+export function dissolveLook(
+  starts: readonly number[],
+  ms: number,
+  shown?: readonly boolean[],
+): SquareLook[] {
+  return starts.map((s, k) => {
+    if (shown !== undefined && !shown[k]) return undefined;
+    if (ms < s) return { scale: 1, opacity: 1 };
+    if (ms >= s + DISSOLVE_FADE) return undefined;
+    const v = 1 - (ms - s) / DISSOLVE_FADE;
+    return { scale: v, opacity: v };
+  });
+}
+
+// Spec 3: each square of a build-up `ms` after it began: not drawn (undefined) before its start,
+// growing and appearing for 150 ms, then whole.
+export function buildUpLook(
+  starts: readonly number[],
+  ms: number,
+): SquareLook[] {
+  return starts.map((s) => {
+    if (ms < s) return undefined;
+    if (ms >= s + BUILD_UP_GROW) return { scale: 1, opacity: 1 };
+    const v = (ms - s) / BUILD_UP_GROW;
+    return { scale: v, opacity: v };
+  });
+}
+
+// Spec 3: the Vermazer's sprite over its 4 x 4 cells in `squares`, each showing the part of the
+// sprite inside it, scaled about its own centre and drawn with its opacity.
+function drawSquares(
+  ctx: CanvasRenderingContext2D,
+  aim: Point,
+  look: { blinking: boolean; brows: boolean },
+  squares: readonly SquareLook[],
+): void {
+  squares.forEach((square, k) => {
+    if (square === undefined || square.scale <= 0 || square.opacity <= 0) {
+      return;
+    }
+    const x = (k % SQUARES) * SQUARE_PX;
+    const y = Math.floor(k / SQUARES) * SQUARE_PX;
+    const centre = SQUARE_PX / 2;
+    ctx.save();
+    ctx.translate(x + centre, y + centre);
+    ctx.scale(square.scale, square.scale);
+    ctx.translate(-x - centre, -y - centre);
+    ctx.beginPath();
+    ctx.rect(x, y, SQUARE_PX, SQUARE_PX);
+    ctx.clip();
+    ctx.globalAlpha *= square.opacity;
+    drawVermazer(ctx, aim, look);
+    ctx.restore();
+  });
 }
 
 // Spec 4.3: the sprite preview, `?preview=sprites`: the sprites still on the dark background,
