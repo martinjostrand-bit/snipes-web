@@ -36,10 +36,9 @@ const WALL = "#3d6ee8";
 // Spec 2.3: a nest's colour for 0-4, 5-9, 10-14 and 15-19 hits taken.
 const NEST_STAGES = ["#30d0d0", "#40c040", "#f08c20", "#f03c3c"];
 const LABEL = "#ccc";
-// Spec 3.3: the maze guide's colour, its opacities and its blur.
+// Spec 3.3: the maze guide's colour, its opacity and its blur.
 const GLOW = "#35e0ff";
 const GLOW_ALPHA = 0.6;
-const DOORWAY_ALPHA = 0.35;
 const GLOW_BLUR = 6;
 
 // Spec 2.1 and 3: the maze cell, wrapped into the grid, drawn at the top-left of the view
@@ -433,10 +432,7 @@ function strokeWalls(ctx: CanvasRenderingContext2D): void {
 }
 
 // Spec 3.3: the maze guide for the guide room named by its top-left open cell, `room`, and its
-// `exit`. On the two sides at right angles to the exit, the wall cells among the 4 cells of each
-// side's wall line nearest the exit's wall line glow: the halves of their wall bands toward
-// each neighbouring wall cell are drawn again, clipped to the cell, with the band in the glow
-// colour. A line along the middle of the exit's wall line, over its open cells, glows too.
+// `exit`: a line along the middle of the exit's wall line, over its open cells.
 function drawGuide(
   ctx: CanvasRenderingContext2D,
   maze: Grid,
@@ -445,73 +441,26 @@ function drawGuide(
   exit: Side,
 ): void {
   const base = { x: Math.floor(origin.x), y: Math.floor(origin.y) };
-  // The canvas pixel of a cell's top-left corner, as drawWalls places it; a cell up to a block
-  // left of or above the view is placed there, so that a doorway coming into the view shows.
-  const pixel = (p: Point): Point => {
-    const at = wrap(maze, {
-      x: p.x - base.x + BLOCK_W,
-      y: p.y - base.y + BLOCK_H,
-    });
-    return {
-      x: (at.x - BLOCK_W + base.x - origin.x) * CELL_PX,
-      y: (at.y - BLOCK_H + base.y - origin.y + 1) * CELL_PX,
-    };
-  };
-  const wall = (p: Point): boolean => cellAt(maze, p) === "wall";
   // The room's left and top wall lines.
   const x0 = room.x - 1;
   const y0 = room.y - 1;
   const across = exit === "left" || exit === "right";
-  const cells: Point[] = [];
-  for (let i = 0; i < 4; i++) {
-    if (across) {
-      const x = (exit === "right" ? x0 + BLOCK_W - 3 : x0) + i;
-      cells.push({ x, y: y0 }, { x, y: y0 + BLOCK_H });
-    } else {
-      const y = (exit === "bottom" ? y0 + BLOCK_H - 3 : y0) + i;
-      cells.push({ x: x0, y }, { x: x0 + BLOCK_W, y });
-    }
-  }
-  ctx.save();
-  ctx.shadowColor = GLOW;
-  ctx.lineCap = "square";
-  for (const cell of cells.filter(wall)) {
-    const at = pixel(cell);
-    const cx = at.x + CELL_PX / 2;
-    const cy = at.y + CELL_PX / 2;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(at.x, at.y, CELL_PX, CELL_PX);
-    ctx.clip();
-    ctx.beginPath();
-    for (const [dx, dy] of [
-      [-1, 0],
-      [1, 0],
-      [0, -1],
-      [0, 1],
-    ]) {
-      if (!wall({ x: cell.x + dx, y: cell.y + dy })) continue;
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + dx * CELL_PX, cy + dy * CELL_PX);
-    }
-    ctx.globalAlpha = GLOW_ALPHA;
-    ctx.shadowBlur = GLOW_BLUR;
-    ctx.strokeStyle = GLOW;
-    ctx.lineWidth = CELL_PX / 2;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = FLOOR;
-    ctx.lineWidth = CELL_PX / 4;
-    ctx.stroke();
-    ctx.restore();
-  }
-  // The doorway: the exit's wall line, from the edge of its first open cell to the far edge of
-  // its last.
+  // The exit's first open cell, placed on the canvas as drawWalls places it; a cell up to a
+  // block left of or above the view is placed there, so that a doorway coming into the view
+  // shows.
   const first = across
     ? { x: exit === "right" ? x0 + BLOCK_W : x0, y: y0 + 1 }
     : { x: x0 + 1, y: exit === "bottom" ? y0 + BLOCK_H : y0 };
-  const at = pixel(first);
+  const cell = wrap(maze, {
+    x: first.x - base.x + BLOCK_W,
+    y: first.y - base.y + BLOCK_H,
+  });
+  const at = {
+    x: (cell.x - BLOCK_W + base.x - origin.x) * CELL_PX,
+    y: (cell.y - BLOCK_H + base.y - origin.y + 1) * CELL_PX,
+  };
+  // From the edge of the first open cell to the far edge of the last.
+  ctx.save();
   ctx.beginPath();
   if (across) {
     ctx.moveTo(at.x + CELL_PX / 2, at.y);
@@ -521,7 +470,8 @@ function drawGuide(
     ctx.lineTo(at.x + (BLOCK_W - 1) * CELL_PX, at.y + CELL_PX / 2);
   }
   ctx.lineCap = "butt";
-  ctx.globalAlpha = DOORWAY_ALPHA;
+  ctx.globalAlpha = GLOW_ALPHA;
+  ctx.shadowColor = GLOW;
   ctx.shadowBlur = GLOW_BLUR;
   ctx.strokeStyle = GLOW;
   ctx.lineWidth = 2;
