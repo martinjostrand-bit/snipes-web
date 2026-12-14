@@ -2,6 +2,13 @@
 
 Each release covers one milestone (spec 5.5 and 9). Versions follow semantic versioning.
 
+## 1.3.0 – 2026-12-14 – M8 Animations
+
+- The Vermazer dissolves when it dies, its 8 × 8 squares shrinking and fading away one by one, and builds up again the same way when it comes back.
+- A ghost that bursts is drawn bursting: it swells, then pops into a ring and ten green drops.
+- Deadly walls (M–Z) spark: short electric sparks flicker on the walls in view, also while the game is paused.
+- Open the page with `?preview=effects` to watch the dissolve, the build-up, a burst and the sparks.
+
 ## 1.2.0 – 2026-12-13 – M7 Explosions, maze guide and campaign
 
 - A destroyed nest now explodes: a ring, eight shards that cycle back through the nest's colours and a flash, for 600 ms, also under the won and game-over panels. A new explosion sound plays for every nest destroyed, wherever it is, in place of the nest-destroyed beep. `?preview=sounds` plays it on key 4.

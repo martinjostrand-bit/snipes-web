@@ -1,8 +1,9 @@
 import { GHOST_SIZE } from "../core/ghosts";
 import { cellAt, wrap, type Grid, type Point } from "../core/grid";
 import { mazeGuide, type Side } from "../core/guide";
-import { BLOCK_H, BLOCK_W } from "../core/maze";
+import { BLOCK_H, BLOCK_W, WALL_X, WALL_Y } from "../core/maze";
 import { NEST_SIZE, type Nest } from "../core/nests";
+import { features } from "../core/skill";
 import { VERMAZER_SIZE } from "../core/vermazer";
 import { SHOT_SIZE } from "../core/shots";
 import { MAZERAT_H, MAZERAT_W } from "../core/mazerats";
@@ -96,7 +97,8 @@ export function drawnPositions(
 // drawn with their `looks` (sprites.ts), given the same `state`. Each of the nest `explosions`
 // running, its centre in maze cells and its time in ms, is drawn over the nests, and each of the
 // ghosts' `bursts` running, given the same way, over the explosions. The Vermazer's dissolve or
-// build-up running, if any, is drawn in its place (see VermazerEffect).
+// build-up running, if any, is drawn in its place (see VermazerEffect). Each of the `sparks`
+// given, on its wall cell with its time in ms (see Spark), is drawn over the walls and the guide.
 export function drawGame(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -105,6 +107,7 @@ export function drawGame(
   explosions: readonly { x: number; y: number; ms: number }[] = [],
   vermazer?: VermazerEffect,
   bursts: readonly { x: number; y: number; ms: number }[] = [],
+  sparks: readonly (Omit<Spark, "from"> & { ms: number })[] = [],
 ): void {
   const { maze } = state;
   const drawn = drawnPositions(state, alpha);
@@ -116,9 +119,6 @@ export function drawGame(
   ctx.clip();
   ctx.fillStyle = FLOOR;
   ctx.fillRect(0, CELL_PX, VIEW_COLS * CELL_PX, VIEW_ROWS * CELL_PX);
-  drawWalls(ctx, maze, origin);
-  const guide = mazeGuide(state);
-  if (guide !== undefined) drawGuide(ctx, maze, origin, guide.room, guide.exit);
   // Draws a footprint of `width` x `height` cells at `p` with `draw`, in its own pixels.
   const place = (
     p: Point,
@@ -133,6 +133,18 @@ export function drawGame(
     draw();
     ctx.restore();
   };
+  drawWalls(ctx, maze, origin);
+  const guide = mazeGuide(state);
+  if (guide !== undefined) drawGuide(ctx, maze, origin, guide.room, guide.exit);
+  for (const spark of sparks) {
+    const corner = { x: spark.x - SPARK_REACH, y: spark.y - SPARK_REACH };
+    const size = 2 * SPARK_REACH + 1;
+    place(corner, size, size, () => {
+      ctx.translate(size * (CELL_PX / 2), size * (CELL_PX / 2));
+      ctx.scale(CELL_PX, CELL_PX);
+      drawSpark(ctx, spark, spark.ms);
+    });
+  }
   for (const nest of state.nests) {
     place(nest, NEST_SIZE, NEST_SIZE, () => drawNest(ctx, nest));
   }
@@ -405,6 +417,12 @@ function drawWalls(
       }
     }
   }
+  strokeWalls(ctx);
+}
+
+// Spec 3: strokes the path of wall lines as double lines: a band in the wall's colour with its
+// middle in the floor's again.
+function strokeWalls(ctx: CanvasRenderingContext2D): void {
   ctx.lineCap = "square";
   ctx.strokeStyle = WALL;
   ctx.lineWidth = CELL_PX / 2;
@@ -648,6 +666,233 @@ export function drawBurst(ctx: CanvasRenderingContext2D, ms: number): void {
     }
   }
   ctx.restore();
+}
+
+// Spec 3: a spark on a deadly wall: the frame time in ms it began at, its wall cell in the maze,
+// whether it lies along the horizontal wall line through the cell (else the vertical one), and
+// how far its three middle points are moved across that line, in cells: down for a horizontal
+// line and right for a vertical one, from left to right or from top to bottom.
+export interface Spark {
+  readonly from: number;
+  readonly x: number;
+  readonly y: number;
+  readonly horizontal: boolean;
+  readonly offsets: readonly number[];
+}
+
+// The sparks of a game at a frame: those running, in the order they began, and the frame time
+// the next one begins at.
+export interface Sparks {
+  readonly running: readonly Spark[];
+  readonly next: number;
+}
+
+// Spec 3: a spark is shown for 0 <= t < 40 ms and 60 <= t < 100 ms; each next one begins a random
+// 20 to 60 ms after the one before. Its line reaches 0.75 cells, and its round caps a little
+// more, from its cell's centre.
+const SPARK_MS = 100;
+const SPARK_OFF_FROM = 40;
+const SPARK_OFF_TO = 60;
+const SPARK_EVERY_MIN = 20;
+const SPARK_EVERY_MAX = 60;
+const SPARK_ALONG = [-0.75, -0.375, 0, 0.375, 0.75];
+const SPARK_OFFSET = 0.3;
+const SPARK_REACH = 1;
+const SPARK = "#9fdcff";
+const SPARK_LIGHT = "#e8eef5";
+
+// Spec 3: the sparks at the frame drawn at frame time `now`, given those of the frame before
+// (undefined for a game's first frame): the first begins at the first frame, each next one a
+// random 20 to 60 ms after the one before. A spark begun since the frame before gets its cell
+// and line from `cell` and its offsets now. Every random number comes from `random`.
+function nextSparks(
+  sparks: Sparks | undefined,
+  now: number,
+  random: () => number,
+  cell: () => { x: number; y: number; horizontal: boolean },
+): Sparks {
+  const running = (sparks?.running ?? []).filter(
+    (s) => now - s.from < SPARK_MS,
+  );
+  let next = sparks?.next ?? now;
+  while (next <= now) {
+    // After a long gap between frames, the sparks that have already ended are skipped.
+    if (now - next < SPARK_MS) {
+      running.push({
+        from: next,
+        ...cell(),
+        offsets: [0, 1, 2].map(() => (2 * random() - 1) * SPARK_OFFSET),
+      });
+    }
+    next += SPARK_EVERY_MIN + (SPARK_EVERY_MAX - SPARK_EVERY_MIN) * random();
+  }
+  return { running, next };
+}
+
+// Spec 3, 2.6 and 3.2: the sparks of the game `state` at the frame drawn at frame time `now`,
+// `alpha` of a tick after it (see nextSparks). While deadly walls are on, a new spark's cell is
+// drawn uniformly from the wall cells that overlap, even partly, the view of this frame, and a
+// crossing cell's line at random; otherwise there are none. The state is not changed.
+export function sparksAt(
+  sparks: Sparks | undefined,
+  state: GameState,
+  alpha: number,
+  now: number,
+  random: () => number,
+): Sparks {
+  if (!features(state.skill).deadlyWalls) return { running: [], next: now };
+  const { maze } = state;
+  let cells: Point[] | undefined;
+  return nextSparks(sparks, now, random, () => {
+    cells ??= wallsInView(
+      maze,
+      viewOrigin(maze, drawnPositions(state, alpha).vermazer),
+    );
+    const p = cells[Math.floor(random() * cells.length)];
+    const horizontal = p.y % BLOCK_H === WALL_Y;
+    const vertical = p.x % BLOCK_W === WALL_X;
+    return {
+      ...p,
+      horizontal: horizontal && vertical ? random() < 0.5 : horizontal,
+    };
+  });
+}
+
+// Spec 3.2: the wall cells, wrapped into the maze, that overlap, even partly, the view drawn from
+// `origin` (as viewOrigin gives it). Run on many frames, so it reads the cells directly.
+function wallsInView(maze: Grid, origin: Point): Point[] {
+  const { width, height, cells } = maze;
+  const walls: Point[] = [];
+  for (let row = Math.floor(origin.y); row < origin.y + VIEW_ROWS; row++) {
+    const y = row % height;
+    for (let col = Math.floor(origin.x); col < origin.x + VIEW_COLS; col++) {
+      const x = col % width;
+      if (cells[y * width + x] === "wall") walls.push({ x, y });
+    }
+  }
+  return walls;
+}
+
+// Spec 3: a spark `ms` milliseconds after it began, centred on (0, 0), one unit a cell: a jagged
+// line through 5 points along its wall line, stroked in two widths and colours, shown for
+// 0 <= ms < 40 and 60 <= ms < 100.
+export function drawSpark(
+  ctx: CanvasRenderingContext2D,
+  spark: { readonly horizontal: boolean; readonly offsets: readonly number[] },
+  ms: number,
+): void {
+  if (ms < 0 || ms >= SPARK_MS || (ms >= SPARK_OFF_FROM && ms < SPARK_OFF_TO)) {
+    return;
+  }
+  const across = [0, ...spark.offsets, 0];
+  ctx.save();
+  ctx.beginPath();
+  SPARK_ALONG.forEach((along, i) => {
+    const [x, y] = spark.horizontal ? [along, across[i]] : [across[i], along];
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = SPARK;
+  ctx.lineWidth = 2 / CELL_PX;
+  ctx.stroke();
+  ctx.strokeStyle = SPARK_LIGHT;
+  ctx.lineWidth = 1 / CELL_PX;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Spec 4.3: the effects preview, `?preview=effects`: its four slots' labels, and how often the
+// dissolve, the build-up and the burst begin again. The slots, each 16 x 12 cells, lie side by
+// side in the middle of the canvas, labelled underneath; the fourth has a wall line 12 cells long.
+export const EFFECT_LABELS = ["dissolve", "build-up", "burst", "sparks"];
+export const EFFECTS_REPEAT_MS = 1500;
+const SLOT_W = 16;
+const SLOT_H = 12;
+const SPARK_LINE = 12;
+const SHADE = "#aebdcc";
+
+// Spec 4.3: the sparks on the effects preview's wall line at frame time `now`, given those of the
+// frame before (see nextSparks); a spark's x is its cell on the line, 0 to 11.
+export function previewSparks(
+  sparks: Sparks | undefined,
+  now: number,
+  random: () => number,
+): Sparks {
+  return nextSparks(sparks, now, random, () => ({
+    x: Math.floor(random() * SPARK_LINE),
+    y: 0,
+    horizontal: true,
+  }));
+}
+
+// Spec 4.3: the effects preview on the dark background: the Vermazer's dissolve, its squares'
+// start times `dissolve`, its build-up, with `buildUp`, and a ghost's burst, each `ms` after it
+// began, and the wall line with its `sparks` at frame time `now`.
+export function drawEffectsPreview(
+  ctx: CanvasRenderingContext2D,
+  dissolve: readonly number[],
+  buildUp: readonly number[],
+  ms: number,
+  sparks: Sparks,
+  now: number,
+): void {
+  ctx.fillStyle = FLOOR;
+  ctx.fillRect(0, 0, VIEW_COLS * CELL_PX, (VIEW_ROWS + 1) * CELL_PX);
+  const left = ((VIEW_COLS - EFFECT_LABELS.length * SLOT_W) / 2) * CELL_PX;
+  const top = Math.floor((VIEW_ROWS + 1 - SLOT_H) / 2) * CELL_PX;
+  // Draws with `draw` from the centre of slot `i`.
+  const inSlot = (i: number, draw: () => void): void => {
+    ctx.save();
+    ctx.translate(
+      left + (i + 0.5) * SLOT_W * CELL_PX,
+      top + (SLOT_H / 2) * CELL_PX,
+    );
+    draw();
+    ctx.restore();
+  };
+  const corner = -(VERMAZER_SIZE * CELL_PX) / 2;
+  const still = { blinking: false, brows: false };
+  inSlot(0, () => {
+    ctx.translate(corner, corner);
+    drawSquares(ctx, { x: 0, y: 0 }, still, dissolveLook(dissolve, ms));
+  });
+  inSlot(1, () => {
+    ctx.translate(corner, corner);
+    drawSquares(ctx, { x: 0, y: 0 }, still, buildUpLook(buildUp, ms));
+  });
+  inSlot(2, () => {
+    ctx.scale(CELL_PX, CELL_PX);
+    drawBurst(ctx, ms);
+  });
+  inSlot(3, () => {
+    // The wall line from the centre of its first cell to the centre of its last, as drawWalls
+    // draws it.
+    const first = (0.5 - SPARK_LINE / 2) * CELL_PX;
+    ctx.beginPath();
+    ctx.moveTo(first, 0);
+    ctx.lineTo(-first, 0);
+    strokeWalls(ctx);
+    for (const spark of sparks.running) {
+      ctx.save();
+      ctx.translate(first + spark.x * CELL_PX, 0);
+      ctx.scale(CELL_PX, CELL_PX);
+      drawSpark(ctx, spark, now - spark.from);
+      ctx.restore();
+    }
+  });
+  ctx.font = `${CELL_PX}px monospace`;
+  ctx.fillStyle = SHADE;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  EFFECT_LABELS.forEach((label, i) => {
+    ctx.fillText(
+      label,
+      left + (i + 0.5) * SLOT_W * CELL_PX,
+      top + (SLOT_H + 1) * CELL_PX,
+    );
+  });
 }
 
 // Spec 3: the HUD, one line of `text` in the row above the view.
