@@ -146,6 +146,9 @@ export interface GameState {
   /** Spec 3: the Vermazer's shots fired so far in the game, for numbering them. The rules never
    * read it. */
   readonly shotsFired: number;
+  /** Spec 3: the positions of the ghosts that burst on this tick, for drawing their bursts. The
+   * rules never read it. */
+  readonly bursts: readonly Point[];
 }
 
 // Spec 2.3 and 2.6: a new game at a skill level such as "A1"; anything other than a letter
@@ -195,6 +198,7 @@ export function createGame(
     nextId: 0,
     fired: [],
     shotsFired: 0,
+    bursts: [],
   };
 }
 
@@ -212,7 +216,7 @@ export function createGame(
 // independent of the way it moves, except while Space is held. A new shot stays where it
 // appears until the next tick. The eyes turn to the direction of a shot fired. The steps and
 // shot moves are kept for drawing them (3), and so are the Mazerats that fired; each new Mazerat
-// and ghost gets its own identity.
+// and ghost gets its own identity. The position of a ghost that bursts is kept for drawing it.
 // Spec 2.7: the Vermazer's shots score their kills, and on the tick the last nest, Mazerat and
 // ghost go, the level is cleared and the bonus added. Spec 2.2: the game is over at the end of
 // the 120th tick after the last death, unless the level is cleared on or before it. A game
@@ -404,6 +408,10 @@ export function step(state: GameState, input: InputState): GameState {
       spawned.mazerats.length -
       survivors.length,
     fired: fired.fired,
+    // A ghost does not move on the step it bursts on.
+    bursts: ghosts
+      .filter((_, i) => i === stepped.burst)
+      .map(({ x, y }) => ({ x, y })),
   };
   if (shot === undefined) {
     return {

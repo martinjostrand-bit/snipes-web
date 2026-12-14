@@ -47,6 +47,7 @@ import {
   drawPanel,
   drawPreview,
   drawTitle,
+  ghostBursts,
   nestExplosions,
   VIEW_COLS,
   VIEW_ROWS,
@@ -236,6 +237,8 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   // began at, and the time of the last frame. They run on whatever the screen shows, until the
   // game is left or a new one starts.
   let explosions: { x: number; y: number; from: number }[] = [];
+  // Spec 3: the ghosts' bursts, kept as the explosions are.
+  let bursts: { x: number; y: number; from: number }[] = [];
   // Spec 3: the Vermazer's dissolve or build-up running, with the frame time it began at; it
   // runs on and is dropped as the explosions are.
   let vermazerEffect:
@@ -266,6 +269,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     screenFrom = undefined;
     screenMs = 0;
     explosions = [];
+    bursts = [];
     vermazerEffect = undefined;
     refit();
   };
@@ -281,6 +285,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     looks = startLooks(gameSeed);
     carriedMs = 0;
     explosions = [];
+    bursts = [];
     vermazerEffect = undefined;
     screen = "playing";
     refit();
@@ -323,6 +328,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     screenFrom = undefined;
     screenMs = 0;
     explosions = [];
+    bursts = [];
     vermazerEffect = undefined;
     refit();
   };
@@ -464,6 +470,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
         looks,
         explosions.map(({ x, y, from }) => ({ x, y, ms: now - from })),
         vermazerEffect && { ...vermazerEffect, ms: now - vermazerEffect.from },
+        bursts.map(({ x, y, from }) => ({ x, y, ms: now - from })),
       );
       const hud = [
         `Score: ${state.score}`,
@@ -546,6 +553,10 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       // after them.
       for (const centre of nestExplosions(before, state)) {
         explosions.push({ ...centre, from: now });
+      }
+      // Spec 3: so does a ghost that burst on any of them.
+      for (const centre of ghostBursts(ticked)) {
+        bursts.push({ ...centre, from: now });
       }
       // Spec 3: the Vermazer dissolves from the first frame after a tick it died on, and builds
       // up from the first frame after a tick it respawned on. A death during a build-up
