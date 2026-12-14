@@ -308,3 +308,34 @@ describe("5.5 Versioning: WP 31 ships in 1.3.0", () => {
     ).toBe(true);
   });
 });
+
+// Spec 5.5 and 9.1 WP 32: WP 32 ships in 1.3.0. It adds the air puffs behind a Mazerat's shot
+// (3) to the 1.3.0 section, its `?preview=effects` line included, which then names the puffs
+// too (4.3). (It also sets the section's date to the date of its implementation commit, which
+// the verifier checks against that commit.)
+describe("5.5 Versioning: WP 32 ships in 1.3.0", () => {
+  const items = () =>
+    (
+      changelogSections().find((s) => s.heading.startsWith(`## ${M8_RELEASE} `))
+        ?.body ?? []
+    ).filter((line) => /^- \S/.test(line));
+
+  it("lists the air puffs behind a Mazerat's shot", () => {
+    expect(
+      items().some(
+        (line) =>
+          /\bpuffs?\b/i.test(line) &&
+          /\bMazerat/i.test(line) &&
+          /\bshots?\b/i.test(line),
+      ),
+    ).toBe(true);
+  });
+
+  it("names the puffs in its `?preview=effects` line", () => {
+    expect(
+      items().some(
+        (line) => line.includes("?preview=effects") && /\bpuffs?\b/i.test(line),
+      ),
+    ).toBe(true);
+  });
+});
