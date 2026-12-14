@@ -97,7 +97,8 @@ export function drawnPositions(
 // running, its centre in maze cells and its time in ms, is drawn over the nests, and each of the
 // ghosts' `bursts` running, given the same way, over the explosions. The Vermazer's dissolve or
 // build-up running, if any, is drawn in its place (see VermazerEffect). Each of the `sparks`
-// given, on its wall cell with its time in ms (see Spark), is drawn over the walls and the guide.
+// given, on its wall cell with its time in ms (see Spark), is drawn over the walls and the guide,
+// and each of the `puffs` given, its centre in maze cells and its time in ms, over the sparks.
 export function drawGame(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -107,6 +108,7 @@ export function drawGame(
   vermazer?: VermazerEffect,
   bursts: readonly { x: number; y: number; ms: number }[] = [],
   sparks: readonly (Omit<Spark, "from"> & { ms: number })[] = [],
+  puffs: readonly { x: number; y: number; ms: number }[] = [],
 ): void {
   const { maze } = state;
   const drawn = drawnPositions(state, alpha);
@@ -142,6 +144,14 @@ export function drawGame(
       ctx.translate(size * (CELL_PX / 2), size * (CELL_PX / 2));
       ctx.scale(CELL_PX, CELL_PX);
       drawSpark(ctx, spark, spark.ms);
+    });
+  }
+  for (const { x, y, ms } of puffs) {
+    const corner = { x: x - PUFF_REACH, y: y - PUFF_REACH };
+    place(corner, 2 * PUFF_REACH, 2 * PUFF_REACH, () => {
+      ctx.translate(PUFF_REACH * CELL_PX, PUFF_REACH * CELL_PX);
+      ctx.scale(CELL_PX, CELL_PX);
+      drawPuff(ctx, ms);
     });
   }
   for (const nest of state.nests) {
@@ -753,14 +763,93 @@ export function drawSpark(
   ctx.restore();
 }
 
-// Spec 4.3: the effects preview, `?preview=effects`: its four slots' labels, and how often the
-// dissolve, the build-up and the burst begin again. The slots, each 16 x 12 cells, lie side by
-// side in the middle of the canvas, labelled underneath; the fourth has a wall line 12 cells long.
-export const EFFECT_LABELS = ["dissolve", "build-up", "burst", "sparks"];
+// Spec 3: an air puff behind a Mazerat's shot: the frame time in ms it began at and its centre in
+// maze cells.
+export interface Puff {
+  readonly from: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+// The puffs of a game at a frame: those running, in the order they began, and the frame time of
+// the next 40 ms mark.
+export interface Puffs {
+  readonly running: readonly Puff[];
+  readonly next: number;
+}
+
+// Spec 3: a puff runs for 150 ms and lies 0.5 cells behind its shot's centre; the marks are 40 ms
+// apart. Its disc reaches 0.35 cells from its centre.
+const PUFF_MS = 150;
+const PUFF_EVERY = 40;
+const PUFF_BEHIND = 0.5;
+const PUFF_REACH = 1;
+const PUFF = "#b8ffc8";
+
+// Spec 3: the centre of the puff that the Mazerat's shot `shot`, drawn with its top-left cell at
+// `at`, leaves: 0.5 cells from the centre of its 2 x 2 cells, back along its line.
+function puffPlace(at: Point, shot: { dx: number; dy: number }): Point {
+  const length = Math.hypot(shot.dx, shot.dy);
+  return {
+    x: at.x + SHOT_SIZE / 2 - (PUFF_BEHIND * shot.dx) / length,
+    y: at.y + SHOT_SIZE / 2 - (PUFF_BEHIND * shot.dy) / length,
+  };
+}
+
+// Spec 3: the puffs of the game `state`, the state after the frame's ticks, at the frame drawn at
+// frame time `now`, `alpha` of a tick after it, given those of the frame before (undefined for a
+// game's first frame). The marks lie every 40 ms from the first frame; the first frame at or after
+// one or more of them gives one puff to each of the Mazerats' shots, unless the game is `paused`,
+// won or over. The state is not changed.
+export function puffsAt(
+  puffs: Puffs | undefined,
+  state: GameState,
+  alpha: number,
+  now: number,
+  paused: boolean,
+): Puffs {
+  const running = (puffs?.running ?? []).filter((p) => now - p.from < PUFF_MS);
+  let next = puffs?.next ?? now;
+  if (next <= now) {
+    if (!paused && !state.cleared && !state.gameOver) {
+      const drawn = drawnPositions(state, alpha).mazeratShots;
+      state.mazeratShots.forEach((shot, i) => {
+        running.push({ from: now, ...puffPlace(drawn[i], shot) });
+      });
+    }
+    // A mark passed is not carried over.
+    next += PUFF_EVERY * (Math.floor((now - next) / PUFF_EVERY) + 1);
+  }
+  return { running, next };
+}
+
+// Spec 3: a puff `ms` milliseconds after it began, centred on (0, 0), one unit a cell: a disc
+// growing and fading for 150 ms. Nothing from 150 ms.
+export function drawPuff(ctx: CanvasRenderingContext2D, ms: number): void {
+  if (ms >= PUFF_MS) return;
+  const w = ms / PUFF_MS;
+  ctx.save();
+  ctx.globalAlpha = 0.7 * (1 - w);
+  disc(ctx, 0, 0, 0.15 + 0.2 * w, PUFF);
+  ctx.restore();
+}
+
+// Spec 4.3: the effects preview, `?preview=effects`: its five slots' labels, and how often the
+// dissolve, the build-up, the burst and the shot's run begin again. The slots, each 16 x 12
+// cells, lie side by side in the middle of the canvas, labelled underneath; the fourth has a wall
+// line 12 cells long, and in the fifth a Mazerat's shot slides right at 36 cells/s.
+export const EFFECT_LABELS = [
+  "dissolve",
+  "build-up",
+  "burst",
+  "sparks",
+  "puffs",
+];
 export const EFFECTS_REPEAT_MS = 1500;
 const SLOT_W = 16;
 const SLOT_H = 12;
 const SPARK_LINE = 12;
+const SHOT_SPEED = 36 / 1000;
 const SHADE = "#aebdcc";
 
 // Spec 4.3: the sparks on the effects preview's wall line at frame time `now`, given those of the
@@ -779,7 +868,8 @@ export function previewSparks(
 
 // Spec 4.3: the effects preview on the dark background: the Vermazer's dissolve, its squares'
 // start times `dissolve`, its build-up, with `buildUp`, and a ghost's burst, each `ms` after it
-// began, and the wall line with its `sparks` at frame time `now`.
+// began, the wall line with its `sparks` at frame time `now`, and a Mazerat's shot `ms` into its
+// run, with the puffs it gave at 0, 40, 80 ... ms while it moved.
 export function drawEffectsPreview(
   ctx: CanvasRenderingContext2D,
   dissolve: readonly number[],
@@ -830,6 +920,39 @@ export function drawEffectsPreview(
       ctx.scale(CELL_PX, CELL_PX);
       drawSpark(ctx, spark, now - spark.from);
       ctx.restore();
+    }
+  });
+  inSlot(4, () => {
+    ctx.beginPath();
+    ctx.rect(
+      (-SLOT_W / 2) * CELL_PX,
+      (-SLOT_H / 2) * CELL_PX,
+      SLOT_W * CELL_PX,
+      SLOT_H * CELL_PX,
+    );
+    ctx.clip();
+    ctx.scale(CELL_PX, CELL_PX);
+    // The shot's top-left cell, from the slot's centre, `t` ms into the run, while it moves.
+    const right = { dx: 1, dy: 0 };
+    const shotAt = (t: number): Point | undefined => {
+      const x = t * SHOT_SPEED;
+      if (x > SLOT_W - SHOT_SIZE) return undefined;
+      return { x: x - SLOT_W / 2, y: -SHOT_SIZE / 2 };
+    };
+    for (let t = 0; t <= ms; t += PUFF_EVERY) {
+      const at = shotAt(t);
+      if (at === undefined) break;
+      const p = puffPlace(at, right);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      drawPuff(ctx, ms - t);
+      ctx.restore();
+    }
+    const at = shotAt(ms);
+    if (at !== undefined) {
+      ctx.translate(at.x, at.y);
+      ctx.scale(1 / CELL_PX, 1 / CELL_PX);
+      drawMazeratShot(ctx, right);
     }
   });
   ctx.font = `${CELL_PX}px monospace`;

@@ -25,7 +25,8 @@ import { ghostBox } from "./ghosts";
 // Spec 3 (Sparks on deadly walls; Design principle 6), 4.3 and 9.1 WP 30: in the page, sparks
 // flicker on the walls in the view while deadly walls are on (M-Z), never at A-L; they run on
 // while the game is paused and are dropped, as explosions are, when the game is left and a new
-// one starts. And `?preview=effects` shows the four effects.
+// one starts. And `?preview=effects` shows the effects: four slots until WP 32, five since
+// (4.3; its fifth slot is checked in puffs.spec.ts).
 //
 // What is looked at in a game: the wall cells of the view. With the Vermazer standing still the
 // view is at whole cells, and a wall cell then shows only the wall's colour (#3d6ee8) and the
@@ -275,7 +276,7 @@ test.describe("3 Presentation: Sparks on deadly walls in the page", () => {
 // --- ?preview=effects -----------------------------------------------------------------------
 
 const PREVIEW = "/?preview=effects";
-const LABEL = "dissolve; build-up; burst; sparks";
+const LABEL = "dissolve; build-up; burst; sparks; puffs";
 
 // A hash of the whole canvas.
 function canvasHash(page: Page): Promise<number> {
@@ -326,7 +327,7 @@ async function pictures(page: Page, count: number, gap: number) {
 }
 
 test.describe("4.3 Game loop and determinism: ?preview=effects", () => {
-  test("shows its four labels as the canvas's accessible name, on the game's dark background, and not the game", async ({
+  test("shows its five labels as the canvas's accessible name, on the game's dark background, and not the game", async ({
     page,
   }) => {
     const errors = collectErrors(page);
