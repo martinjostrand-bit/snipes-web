@@ -57,6 +57,12 @@ import * as view from "../../src/render/view";
 // `drawGame(ctx, state, alpha, looks, explosions)` in src/render/view.ts draws the guide that
 // `mazeGuide` finds for `state` right after the walls, before the nests and explosions (3.3).
 //
+// Spec 3.3 and 9.1 WP 31: the guide shows only its doorway line. Nothing is drawn for the wall
+// cells (no glowing bands, no middles and no clipping to cells, as WP 25 had), and the doorway
+// line is drawn at opacity 0.6 (not 0.35), with its 6 px blur. The drawing tests of WP 25 that
+// expected the glowing wall cells, their clipping or the doorway at 0.35 are replaced by the
+// tests under "3.3 Maze guide: the doorway line only" (6.3 rule 2).
+//
 // The block grid is the generated maze's: see tests/guide-maze.ts.
 
 type Axis = InputState["moveX"];
@@ -759,6 +765,8 @@ interface Drawing {
   /** Anything that is not an upright line or rectangle, or a clip that is not a rectangle,
    * with the index of the fill or stroke that drew it. */
   readonly odd: { op: number; text: string }[];
+  /** For each call of `clip`, the number of fills and strokes drawn before it. */
+  readonly clips: number[];
 }
 
 function parseColour(style: unknown): { colour: string; alpha: number } {
@@ -805,6 +813,7 @@ function record(draw: (ctx: CanvasRenderingContext2D) => void): Drawing {
   const ops: string[] = [];
   const pieces: Piece[] = [];
   const odd: { op: number; text: string }[] = [];
+  const clipCalls: number[] = [];
   type Sub =
     | { kind: "line"; points: Point[] }
     | { kind: "rect"; rect: Rect }
@@ -970,6 +979,7 @@ function record(draw: (ctx: CanvasRenderingContext2D) => void): Drawing {
       op("stroke", [{ kind: "other" }]);
     },
     clip() {
+      clipCalls.push(ops.length);
       const rects = path.filter((s) => s.kind === "rect");
       if (path.length !== 1 || rects.length !== 1 || clip === undefined) {
         clip = undefined;
@@ -992,7 +1002,7 @@ function record(draw: (ctx: CanvasRenderingContext2D) => void): Drawing {
     },
   ) as CanvasRenderingContext2D;
   draw(ctx);
-  return { ops, pieces, odd };
+  return { ops, pieces, odd, clips: clipCalls };
 }
 
 function drawGame(
@@ -1048,123 +1058,47 @@ function guideBlock(state: GameState, alpha = 0) {
     odd: withGuide.odd
       .filter((o) => o.op >= start && o.op < start + extra)
       .map((o) => o.text),
+    // The calls of `clip` made with the guide beyond those made without it.
+    clips: withGuide.clips.length - noGuide.clips.length,
     extra,
     all: withGuide,
     start,
   };
 }
 
-type Dir = "left" | "right" | "up" | "down";
-const STEPS: Record<Dir, Point> = {
-  left: { x: -1, y: 0 },
-  right: { x: 1, y: 0 },
-  up: { x: 0, y: -1 },
-  down: { x: 0, y: 1 },
-};
-
 // The maze cell drawn at canvas pixel `p`, the view placed by the Vermazer's drawn position.
-function mazeCellAt(state: GameState, drawnVermazer: Point, p: Point) {
+function mazeCellAt(state: GameState, drawnVermazer: Point, p: Point): Point {
   const origin = view.viewOrigin(state.maze, drawnVermazer);
   const col = Math.floor(p.x / CELL);
   const row = Math.floor(p.y / CELL) - 1;
   return {
-    cell: {
-      x: mod(Math.round(origin.x) + col, state.maze.width),
-      y: mod(Math.round(origin.y) + row, state.maze.height),
-    },
-    box: {
-      l: col * CELL,
-      t: (row + 1) * CELL,
-      r: (col + 1) * CELL,
-      b: (row + 2) * CELL,
-    },
+    x: mod(Math.round(origin.x) + col, state.maze.width),
+    y: mod(Math.round(origin.y) + row, state.maze.height),
   };
 }
 
-// The halves of bands `thickness` wide that the pieces show, as "x,y,dir" in maze cells, each
-// with the ops that drew it; and the pieces that are not such halves within one cell.
-function halvesOf(
+// The maze cells that a rectangle in canvas pixels covers, not counting those it only touches.
+function cellsUnder(
   state: GameState,
   drawnVermazer: Point,
-  pieces: readonly Piece[],
-  thickness: number,
-) {
-  const halves = new Map<string, number[]>();
-  const bad: string[] = [];
-  for (const p of pieces) {
-    const { rect } = p;
-    const mid = { x: (rect.l + rect.r) / 2, y: (rect.t + rect.b) / 2 };
-    const { cell, box } = mazeCellAt(state, drawnVermazer, mid);
-    const inside =
-      rect.l >= box.l - EPS &&
-      rect.r <= box.r + EPS &&
-      rect.t >= box.t - EPS &&
-      rect.b <= box.b + EPS;
-    const what = `piece (${rect.l}, ${rect.t})-(${rect.r}, ${rect.b}) in cell (${cell.x}, ${cell.y})`;
-    if (!inside) {
-      bad.push(`${what} is not inside one cell`);
-      continue;
-    }
-    const cx = (box.l + box.r) / 2;
-    const cy = (box.t + box.b) / 2;
-    const across = (lo: number, hi: number, c: number) =>
-      Math.abs(lo - (c - thickness / 2)) < EPS &&
-      Math.abs(hi - (c + thickness / 2)) < EPS;
-    const dirs: Dir[] = [];
-    const horizontal = across(rect.t, rect.b, cy);
-    const vertical = across(rect.l, rect.r, cx);
-    if (horizontal) {
-      if (rect.r >= box.r - EPS && rect.l <= cx + EPS) dirs.push("right");
-      if (rect.l <= box.l + EPS && rect.r >= cx - EPS) dirs.push("left");
-    }
-    if (vertical) {
-      if (rect.b >= box.b - EPS && rect.t <= cy + EPS) dirs.push("down");
-      if (rect.t <= box.t + EPS && rect.b >= cy - EPS) dirs.push("up");
-    }
-    if (!horizontal && !vertical) {
-      bad.push(
-        `${what} is not a band ${thickness} px wide through the cell's middle`,
-      );
-      continue;
-    }
-    for (const d of dirs) {
-      const k = `${cell.x},${cell.y},${d}`;
-      halves.set(k, [...(halves.get(k) ?? []), p.op]);
-    }
-  }
-  return { halves, bad };
-}
-
-// Spec 3.3: the cells that glow for the guide room `rm` and its exit, in maze cells.
-function glowCells(maze: Grid, rm: Room, exit: Side): Point[] {
-  const x0 = leftLine(rm);
-  const y0 = topLine(rm);
+  rect: Rect,
+): Point[] {
   const cells: Point[] = [];
-  const range = (from: number, to: number) =>
-    Array.from({ length: to - from + 1 }, (_, i) => from + i);
-  if (exit === "right" || exit === "left") {
-    const xs = exit === "right" ? range(x0 + 13, x0 + 16) : range(x0, x0 + 3);
-    for (const y of [y0, y0 + 12]) for (const x of xs) cells.push({ x, y });
-  } else {
-    const ys = exit === "bottom" ? range(y0 + 9, y0 + 12) : range(y0, y0 + 3);
-    for (const x of [x0, x0 + 16]) for (const y of ys) cells.push({ x, y });
-  }
-  return cells
-    .map((p) => ({ x: mod(p.x, WIDTH), y: mod(p.y, HEIGHT) }))
-    .filter((p) => cellAt(maze, p) === "wall");
-}
-
-// The halves that glow: toward each neighbouring wall cell of each glowing cell.
-function glowHalves(maze: Grid, cells: readonly Point[]): string[] {
-  const out: string[] = [];
-  for (const c of cells) {
-    for (const [d, s] of Object.entries(STEPS)) {
-      if (cellAt(maze, { x: c.x + s.x, y: c.y + s.y }) === "wall") {
-        out.push(`${c.x},${c.y},${d}`);
-      }
+  const c0 = Math.floor((rect.l + EPS) / CELL);
+  const c1 = Math.floor((rect.r - EPS) / CELL);
+  const r0 = Math.floor((rect.t + EPS) / CELL);
+  const r1 = Math.floor((rect.b - EPS) / CELL);
+  for (let col = c0; col <= c1; col++) {
+    for (let row = r0; row <= r1; row++) {
+      cells.push(
+        mazeCellAt(state, drawnVermazer, {
+          x: col * CELL + CELL / 2,
+          y: row * CELL + CELL / 2,
+        }),
+      );
     }
   }
-  return out.sort();
+  return cells;
 }
 
 function canvasOf(state: GameState, drawnVermazer: Point, p: Point): Point {
@@ -1175,11 +1109,17 @@ function canvasOf(state: GameState, drawnVermazer: Point, p: Point): Point {
 }
 
 const GLOW = "#35e0ff";
-const FLOOR = "#0b0e17";
+const DOORWAY_ALPHA = 0.6;
+const BLUR = 6;
+
+function rounded(n: number): number {
+  return Math.round(n * 1e6) / 1e6;
+}
 
 // Checks everything drawGame draws for the guide of `state`, whose guide room is `rm` with
-// `exit`: the glowing halves of the wall bands, their middles, the doorway line, their colours,
-// opacities, blur and clipping, and that nothing else is drawn for it.
+// `exit` (3.3, WP 31): right after the walls, the doorway line only, a line 2 px wide along the
+// middle of the exit's wall line over its open cells, #35e0ff at opacity 0.6 with a 6 px #35e0ff
+// blur; nothing drawn over a wall cell, and no clipping.
 function expectGuideDrawn(
   state: GameState,
   rm: Room,
@@ -1191,76 +1131,39 @@ function expectGuideDrawn(
   expect(key(roomOfCell(g?.room ?? { x: 0, y: 0 }))).toBe(key(rm));
   expect(g?.exit).toBe(exit);
   const drawnV = view.drawnPositions(state, alpha).vermazer;
+  // guideBlock also checks that the guide is drawn right after the floor and the walls, and
+  // everything after it as without it.
   const block = guideBlock(state, alpha);
+  expect(block.odd, "only upright lines and rectangles").toEqual([]);
+  expect(block.clips, "the guide clips nothing, not even to a cell").toBe(0);
+  const seen = block.pieces.filter((p) => p.alpha > 0);
+  expect(seen.length, "the doorway line is drawn").toBeGreaterThan(0);
   expect(
-    block.odd,
-    "only upright lines and rectangles, clipped by rectangles",
-  ).toEqual([]);
-  const glow = block.pieces.filter(
-    (p) => p.colour === GLOW && Math.abs(p.alpha - 0.6) < 1e-6,
+    seen.map(
+      (p) =>
+        `${p.kind} ${p.colour} at opacity ${rounded(p.alpha)}, ${rounded(p.width)} px wide`,
+    ),
+    "the guide draws only the doorway line: strokes of #35e0ff at opacity 0.6, 2 px wide",
+  ).toEqual(
+    seen.map(() => `stroke ${GLOW} at opacity ${DOORWAY_ALPHA}, 2 px wide`),
   );
-  const door = block.pieces.filter(
-    (p) => p.colour === GLOW && Math.abs(p.alpha - 0.35) < 1e-6,
-  );
-  const middles = block.pieces.filter((p) => p.colour === FLOOR);
-  const others = block.pieces.filter(
-    (p) =>
-      !glow.includes(p) &&
-      !door.includes(p) &&
-      !middles.includes(p) &&
-      p.alpha > 0,
-  );
-  expect(
-    others.map((p) => `${p.kind} ${p.colour} at opacity ${p.alpha}`),
-    "the guide draws only the glowing bands (#35e0ff at 0.6), their middles in the floor colour and the doorway line (#35e0ff at 0.35)",
-  ).toEqual([]);
-
-  // The bands: #35e0ff at opacity 0.6, 8 px wide like the walls, with a 6 px #35e0ff blur.
-  for (const p of glow) {
-    expect(
-      p.width === 0 || Math.abs(p.width - CELL / 2) < 1e-6,
-      "band width",
-    ).toBe(true);
-    expect(p.shadowBlur, "the band's shadow blur").toBe(6);
-    expect(p.shadowColour, "the band's shadow colour").toBe(GLOW);
-    expect(p.shadowAlpha, "the band's shadow is seen").toBeGreaterThan(0);
-  }
-  const want = glowHalves(state.maze, glowCells(state.maze, rm, exit));
-  expect(want.length, "some halves glow").toBeGreaterThan(0);
-  const bands = halvesOf(state, drawnV, glow, CELL / 2);
-  expect(
-    bands.bad,
-    "each glowing piece is half a band, clipped to its cell",
-  ).toEqual([]);
-  expect([...bands.halves.keys()].sort(), "the glowing halves").toEqual(want);
-
-  // The middles, drawn again in the floor colour after the band, 4 px wide.
-  const mids = halvesOf(state, drawnV, middles, CELL / 4);
-  expect(
-    mids.bad,
-    "each middle is half a band's middle, clipped to its cell",
-  ).toEqual([]);
-  expect(
-    [...mids.halves.keys()].sort(),
-    "the middles of the glowing halves",
-  ).toEqual(want);
-  for (const k of want) {
-    const firstBand = Math.min(...(bands.halves.get(k) ?? [Infinity]));
-    const lastMiddle = Math.max(...(mids.halves.get(k) ?? [-Infinity]));
-    expect(
-      lastMiddle,
-      `the middle of ${k} is drawn after its band`,
-    ).toBeGreaterThan(firstBand);
+  for (const p of seen) {
+    expect(p.shadowBlur, "the doorway line's shadow blur").toBe(BLUR);
+    expect(p.shadowColour, "the doorway line's shadow colour").toBe(GLOW);
+    expect(p.shadowAlpha, "the doorway line's blur is seen").toBeGreaterThan(0);
   }
 
-  // The doorway: a line 2 px wide along the middle of the exit's wall line, over its open
-  // cells, #35e0ff at 0.35 with the same blur.
-  expect(door.length, "the doorway line is drawn").toBeGreaterThan(0);
-  for (const p of door) {
-    expect(p.shadowBlur, "the doorway's shadow blur").toBe(6);
-    expect(p.shadowColour, "the doorway's shadow colour").toBe(GLOW);
-    expect(p.shadowAlpha).toBeGreaterThan(0);
-  }
+  // Nothing is drawn for the wall cells: every cell the guide covers is open.
+  const onWalls = seen.flatMap((p) =>
+    cellsUnder(state, drawnV, p.rect)
+      .filter((c) => cellAt(state.maze, c) === "wall")
+      .map((c) => `(${c.x}, ${c.y})`),
+  );
+  expect(onWalls, "nothing of the guide is drawn over a wall cell").toEqual([]);
+
+  // The doorway line: along the middle of the exit's wall line, over its open cells, from the
+  // edge of the first to the far edge of the last, with no gap. Only its blur may reach past
+  // its ends.
   const x0 = leftLine(rm);
   const y0 = topLine(rm);
   const vertical = exit === "left" || exit === "right";
@@ -1280,7 +1183,7 @@ function expectGuideDrawn(
   const middle = (vertical ? a.x : a.y) + CELL / 2;
   const startEdge = vertical ? a.y : a.x;
   const endEdge = startEdge + (vertical ? 11 : 15) * CELL;
-  const spans = door
+  const spans = seen
     .map((p) =>
       vertical
         ? { lo: p.rect.t, hi: p.rect.b, a: p.rect.l, b: p.rect.r }
@@ -1294,38 +1197,39 @@ function expectGuideDrawn(
     ).toBeCloseTo(middle - 1, 6);
     expect(s.b).toBeCloseTo(middle + 1, 6);
   }
-  const lo = spans[0].lo;
-  const hi = Math.max(...spans.map((s) => s.hi));
   for (let i = 1; i < spans.length; i++) {
     expect(spans[i].lo, "the doorway line has no gap").toBeLessThanOrEqual(
       Math.max(...spans.slice(0, i).map((s) => s.hi)) + EPS,
     );
   }
-  expect(
-    Math.abs(lo - startEdge),
-    `the doorway line starts at the first open cell (${lo}, want ${startEdge})`,
-  ).toBeLessThanOrEqual(1 + EPS);
-  expect(
-    Math.abs(hi - endEdge),
-    `the doorway line ends at the last open cell (${hi}, want ${endEdge})`,
-  ).toBeLessThanOrEqual(1 + EPS);
+  const lo = spans[0].lo;
+  const hi = Math.max(...spans.map((s) => s.hi));
+  expect(lo, "the doorway line starts at the first open cell").toBeCloseTo(
+    startEdge,
+    6,
+  );
+  expect(hi, "the doorway line ends at the last open cell").toBeCloseTo(
+    endEdge,
+    6,
+  );
 }
 
-describe("3.3 Maze guide: where the walls glow", () => {
+// Runs `check` and names `what` in its failure.
+function named(what: string, check: () => void): void {
+  try {
+    check();
+  } catch (e) {
+    throw new Error(`${what}: ${(e as Error).message}`, { cause: e });
+  }
+}
+
+describe("3.3 Maze guide: the doorway line only", () => {
   const V = room(5, 5);
 
-  it("the glowing cells for a right exit: the 4 cells of the top and bottom wall lines nearest the exit, wall cells only, the crossings always", () => {
-    // Top side closed, bottom side open: 4 cells on the top line and the bottom crossing.
+  it("for a right exit: a 2 px line of #35e0ff at opacity 0.6 with a 6 px blur over the exit's open cells, and nothing for the wall cells beside it", () => {
+    // Top side closed, bottom side open: WP 25 made the top wall line and the bottom crossing
+    // glow here; now nothing is drawn for them.
     const maze = roomWith(V, ["left", "right", "bottom"]);
-    const x0 = leftLine(V);
-    const y0 = topLine(V);
-    expect(glowCells(maze, V, "right")).toEqual([
-      { x: x0 + 13, y: y0 },
-      { x: x0 + 14, y: y0 },
-      { x: x0 + 15, y: y0 },
-      { x: x0 + 16, y: y0 },
-      { x: x0 + 16, y: y0 + 12 },
-    ]);
     const state = game(maze, startIn(V), [nestIn(neighbour(V, "right"))]);
     expectGuideDrawn(state, V, "right");
   });
@@ -1341,41 +1245,27 @@ describe("3.3 Maze guide: where the walls glow", () => {
       for (const open of configs) {
         const maze = roomWith(V, open);
         const state = game(maze, startIn(V), [nestIn(neighbour(V, exit))]);
-        try {
+        named(`exit ${exit}, open ${open.join(" ")}`, () => {
           expectGuideDrawn(state, V, exit);
-        } catch (e) {
-          throw new Error(
-            `exit ${exit}, open ${open.join(" ")}: ${(e as Error).message}`,
-            { cause: e },
-          );
-        }
+        });
       }
     }
-  });
+  }, 60_000);
 
-  it("with both sides beside the exit open, only the two crossings glow, and the doorway line shows the exit", () => {
-    const maze = roomWith(V, SIDES);
-    expect(glowCells(maze, V, "top")).toEqual([
-      { x: leftLine(V), y: topLine(V) },
-      { x: leftLine(V) + 16, y: topLine(V) },
-    ]);
-    expectGuideDrawn(
-      game(maze, startIn(V), [nestIn(neighbour(V, "top"))]),
-      V,
-      "top",
-    );
-  });
-
-  it("across the maze edges, in a room whose cells wrap round", () => {
+  it("across the maze edges: for an exit on each of the 4 sides of a room whose cells wrap round", () => {
     const corner = room(15, 19);
-    const maze = roomWith(corner, ["right", "bottom", "left"]);
-    for (const exit of ["right", "bottom", "left"] as const) {
-      const state = game(maze, startIn(corner), [
-        nestIn(neighbour(corner, exit)),
-      ]);
-      expectGuideDrawn(state, corner, exit);
+    for (const open of [SIDES, ["right", "bottom", "left"] as const]) {
+      const maze = roomWith(corner, open);
+      for (const exit of open) {
+        const state = game(maze, startIn(corner), [
+          nestIn(neighbour(corner, exit)),
+        ]);
+        named(`exit ${exit}, open ${open.join(" ")}`, () => {
+          expectGuideDrawn(state, corner, exit);
+        });
+      }
     }
-  });
+  }, 60_000);
 
   it("from the Vermazer's position in the logic, not its drawn one", () => {
     // The corridor: the Vermazer has just stepped from room 3 into room 4's left doorway, so
@@ -1399,6 +1289,55 @@ describe("3.3 Maze guide: where the walls glow", () => {
     const state = game(maze, startIn(room(3, 5)), [nestIn(room(7, 5))]);
     expectGuideDrawn(state, room(4, 5), "right");
   });
+
+  it("at each of the letters A to E; at F to Z no doorway line or blur is drawn at all", () => {
+    const maze = corridor();
+    const V4 = room(4, 5);
+    for (let i = 0; i < 26; i++) {
+      const skill = `${String.fromCharCode(65 + i)}5`;
+      const state = game(maze, startIn(V4), [nestIn(room(7, 5))], skill);
+      if (i < 5) {
+        named(skill, () => {
+          expectGuideDrawn(state, V4, "right");
+        });
+      } else {
+        const d = drawGame(state);
+        expect(
+          d.pieces
+            .filter(
+              (p) =>
+                (p.kind === "stroke" && p.colour === GLOW) ||
+                (p.shadowBlur !== 0 && p.shadowAlpha > 0),
+            )
+            .map((p) => `${p.kind} ${p.colour}`),
+          `${skill}: no guide`,
+        ).toEqual([]);
+      }
+    }
+  }, 60_000);
+
+  it("in generated mazes at A1, with the Vermazer moved into the guide room (so it is all in view)", () => {
+    let checked = 0;
+    for (let seed = 1; seed < 400 && checked < 4; seed++) {
+      const start = createGame(seed, "A1");
+      const first = guide.mazeGuide(start);
+      if (first === undefined) continue;
+      // From inside the guide room, that room is the guide room again (it branches), unless
+      // the target is in it.
+      const rm = roomOfCell(first.room);
+      const state: GameState = {
+        ...start,
+        vermazer: { ...start.vermazer, ...startIn(rm), wait: 0 },
+      };
+      const g = guide.mazeGuide(state);
+      if (g === undefined || key(roomOfCell(g.room)) !== key(rm)) continue;
+      named(`seed ${seed}`, () => {
+        expectGuideDrawn(state, rm, g.exit);
+      });
+      checked++;
+    }
+    expect(checked, "games with a guide were found").toBe(4);
+  }, 60_000);
 });
 
 describe("3.3 Maze guide: drawing order, blur and when it is drawn", () => {

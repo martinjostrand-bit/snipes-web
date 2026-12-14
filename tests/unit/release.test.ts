@@ -294,3 +294,17 @@ describe("5.5 Versioning: release 1.3.0 after M8", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 });
+
+// Spec 5.5 and 9.1 WP 31: WP 31 ships in 1.3.0. It adds the maze guide's change to the 1.3.0
+// section: the guide shows only its doorway line, with no glow on the side walls (3.3).
+describe("5.5 Versioning: WP 31 ships in 1.3.0", () => {
+  it("lists that the maze guide now shows only its doorway line", () => {
+    const release = changelogSections().find((s) =>
+      s.heading.startsWith(`## ${M8_RELEASE} `),
+    );
+    const items = (release?.body ?? []).filter((line) => /^- \S/.test(line));
+    expect(
+      items.some((line) => /\bguide\b/i.test(line) && /doorway/i.test(line)),
+    ).toBe(true);
+  });
+});
