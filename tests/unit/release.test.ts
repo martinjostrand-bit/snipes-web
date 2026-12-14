@@ -15,10 +15,15 @@ import { describe, expect, it } from "vitest";
 // Spec 9.1 WP 27: M7 bumps the version to 1.2.0, whose section then comes first. The tests of
 // the 1.1.0 release likewise keep checking the 1.1.0 section, but no longer that it is first
 // or that `package.json` holds 1.1.0 (6.3 rule 2).
+//
+// Spec 9.1 WP 30: M8 bumps the version to 1.3.0, whose section then comes first. The tests of
+// the 1.2.0 release likewise keep checking the 1.2.0 section, but no longer that it is first
+// or that `package.json` holds 1.2.0 (6.3 rule 2).
 
 const RELEASE = "1.0.0";
 const M6_RELEASE = "1.1.0";
 const M7_RELEASE = "1.2.0";
+const M8_RELEASE = "1.3.0";
 
 function packageVersion(): string {
   const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
@@ -206,18 +211,16 @@ describe("5.5 Versioning: release 1.1.0 after M6", () => {
   });
 });
 
-// Spec 5.5, 9 and 9.1 WP 27: the release of M7. WP 27, the last work package of M7, bumps the
-// version to 1.2.0 in `package.json` and adds a `CHANGELOG.md` section for 1.2.0 naming M7,
-// first in the file, before the 1.1.0 section and the earlier releases.
+// Spec 5.5, 9 and 9.1 WP 27: the release of M7. WP 27, the last work package of M7, bumped the
+// version to 1.2.0 in `package.json` and added a `CHANGELOG.md` section for 1.2.0 naming M7,
+// before the 1.1.0 section and the earlier releases. Since WP 30 the 1.3.0 section comes
+// before it (below).
 describe("5.5 Versioning: release 1.2.0 after M7", () => {
-  it("sets package.json version to 1.2.0", () => {
-    expect(packageVersion()).toBe(M7_RELEASE);
-  });
-
-  it("puts the 1.2.0 section first in CHANGELOG.md, naming M7", () => {
-    const [newest] = changelogSections();
-    expect(newest?.heading).toMatch(/^## 1\.2\.0[\s–-]/);
-    expect(newest?.heading).toMatch(/\bM7\b/);
+  it("has a 1.2.0 section in CHANGELOG.md, naming M7", () => {
+    const release = changelogSections().find((s) =>
+      s.heading.startsWith(`## ${M7_RELEASE} `),
+    );
+    expect(release?.heading).toMatch(/\bM7\b/);
   });
 
   it("lists the release's changes in its section", () => {
@@ -234,6 +237,49 @@ describe("5.5 Versioning: release 1.2.0 after M7", () => {
       headings.filter((h) => h.startsWith(`## ${M7_RELEASE}`)),
     ).toHaveLength(1);
     const order = [
+      M7_RELEASE,
+      M6_RELEASE,
+      RELEASE,
+      "0.5.0",
+      "0.4.0",
+      "0.3.0",
+      "0.2.0",
+      "0.1.0",
+    ].map((v) => headings.findIndex((h) => h.startsWith(`## ${v} `)));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+});
+
+// Spec 5.5, 9 and 9.1 WP 30: the release of M8. WP 30, the last work package of M8, bumps the
+// version to 1.3.0 in `package.json` and adds a `CHANGELOG.md` section for 1.3.0 naming M8,
+// first in the file, before the 1.2.0 section and the earlier releases.
+describe("5.5 Versioning: release 1.3.0 after M8", () => {
+  it("sets package.json version to 1.3.0", () => {
+    expect(packageVersion()).toBe(M8_RELEASE);
+  });
+
+  it("puts the 1.3.0 section first in CHANGELOG.md, naming M8", () => {
+    const [newest] = changelogSections();
+    expect(newest?.heading).toMatch(/^## 1\.3\.0[\s–-]/);
+    expect(newest?.heading).toMatch(/\bM8\b/);
+  });
+
+  it("lists the release's changes in its section", () => {
+    const release = changelogSections().find((s) =>
+      s.heading.startsWith(`## ${M8_RELEASE} `),
+    );
+    const items = (release?.body ?? []).filter((line) => /^- \S/.test(line));
+    expect(items.length).toBeGreaterThan(0);
+  });
+
+  it("has one section for 1.3.0, then the 1.2.0, 1.1.0 and 1.0.0 sections and the earlier releases after it, in order", () => {
+    const headings = changelogSections().map((s) => s.heading);
+    expect(
+      headings.filter((h) => h.startsWith(`## ${M8_RELEASE}`)),
+    ).toHaveLength(1);
+    const order = [
+      M8_RELEASE,
       M7_RELEASE,
       M6_RELEASE,
       RELEASE,

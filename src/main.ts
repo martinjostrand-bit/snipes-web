@@ -44,13 +44,19 @@ import {
   dissolveTimes,
   drawGame,
   drawHud,
+  drawEffectsPreview,
   drawPanel,
   drawPreview,
   drawTitle,
+  EFFECT_LABELS,
+  EFFECTS_REPEAT_MS,
   ghostBursts,
   nestExplosions,
+  previewSparks,
+  sparksAt,
   VIEW_COLS,
   VIEW_ROWS,
+  type Sparks,
   type VermazerEffect,
 } from "./render/view";
 
@@ -194,6 +200,38 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     const sound = sounds[["1", "2", "3", "4"].indexOf(e.key)];
     if (!e.repeat && sound !== undefined) playSound?.(sound);
   });
+} else if (canvas && ctx && params.get("preview") === "effects") {
+  // Spec 4.3: the effects, instead of the game. The dissolve, build-up and burst begin again
+  // every 1,500 ms from the first frame, with new random draws, and the sparks keep coming. No
+  // key does anything.
+  fit(canvas, false);
+  window.addEventListener("resize", () => fit(canvas, false));
+  canvas.setAttribute("aria-label", EFFECT_LABELS.join("; "));
+  let first: number | undefined;
+  let round = -1;
+  let dissolve: number[] = [];
+  let buildUp: number[] = [];
+  let sparks: Sparks | undefined;
+  const frame = (now: number): void => {
+    first ??= now;
+    const ms = now - first;
+    if (Math.floor(ms / EFFECTS_REPEAT_MS) !== round) {
+      round = Math.floor(ms / EFFECTS_REPEAT_MS);
+      dissolve = dissolveTimes(Math.random);
+      buildUp = buildUpTimes(Math.random);
+    }
+    sparks = previewSparks(sparks, now, Math.random);
+    drawEffectsPreview(
+      ctx,
+      dissolve,
+      buildUp,
+      ms % EFFECTS_REPEAT_MS,
+      sparks,
+      now,
+    );
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 } else if (canvas && ctx) {
   const seed = seedFrom(params.get("seed"));
   // Spec 4.3: for tests, `?won=1` starts every game with no nests and no Mazerats.
@@ -243,6 +281,9 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   // runs on and is dropped as the explosions are.
   let vermazerEffect:
     (Omit<VermazerEffect, "ms"> & { from: number }) | undefined;
+  // Spec 3: the sparks on deadly walls, kept from frame to frame and dropped as the explosions
+  // are; undefined before a game's first frame.
+  let sparks: Sparks | undefined;
   let last: number | undefined;
   // Spec 3: sound starts muted only when storage holds the game's own muted value.
   let muted = load(MUTE_KEY) === MUTED;
@@ -271,6 +312,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     explosions = [];
     bursts = [];
     vermazerEffect = undefined;
+    sparks = undefined;
     refit();
   };
 
@@ -287,6 +329,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     explosions = [];
     bursts = [];
     vermazerEffect = undefined;
+    sparks = undefined;
     screen = "playing";
     refit();
     return started;
@@ -330,6 +373,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     explosions = [];
     bursts = [];
     vermazerEffect = undefined;
+    sparks = undefined;
     refit();
   };
 
@@ -471,6 +515,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
         explosions.map(({ x, y, from }) => ({ x, y, ms: now - from })),
         vermazerEffect && { ...vermazerEffect, ms: now - vermazerEffect.from },
         bursts.map(({ x, y, from }) => ({ x, y, ms: now - from })),
+        sparks?.running.map((spark) => ({ ...spark, ms: now - spark.from })),
       );
       const hud = [
         `Score: ${state.score}`,
@@ -600,6 +645,10 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     if (screen === "clearing" && now - clearedAt >= CLEARING_MS) {
       // Spec 2.11: then the level screen, or after Z9 the celebration screen.
       showCleared();
+    }
+    // Spec 3: the sparks run on every frame the game is drawn, playing or not.
+    if (!framed() && screen !== "title" && state !== undefined) {
+      sparks = sparksAt(sparks, state, carriedMs / TICK_MS, now, Math.random);
     }
     show();
     requestAnimationFrame(frame);
