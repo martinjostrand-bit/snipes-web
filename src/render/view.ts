@@ -94,8 +94,9 @@ export function drawnPositions(
 // with the Vermazer in the middle, `alpha` of a tick after `state` (see drawnPositions). One
 // maze cell is one square character cell on the canvas. The Vermazer, Mazerats and ghosts are
 // drawn with their `looks` (sprites.ts), given the same `state`. Each of the nest `explosions`
-// running, its centre in maze cells and its time in ms, is drawn over the nests. The Vermazer's
-// dissolve or build-up running, if any, is drawn in its place (see VermazerEffect).
+// running, its centre in maze cells and its time in ms, is drawn over the nests, and each of the
+// ghosts' `bursts` running, given the same way, over the explosions. The Vermazer's dissolve or
+// build-up running, if any, is drawn in its place (see VermazerEffect).
 export function drawGame(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -103,6 +104,7 @@ export function drawGame(
   looks: Looks,
   explosions: readonly { x: number; y: number; ms: number }[] = [],
   vermazer?: VermazerEffect,
+  bursts: readonly { x: number; y: number; ms: number }[] = [],
 ): void {
   const { maze } = state;
   const drawn = drawnPositions(state, alpha);
@@ -140,6 +142,14 @@ export function drawGame(
       ctx.translate(EXPLOSION_REACH * CELL_PX, EXPLOSION_REACH * CELL_PX);
       ctx.scale(CELL_PX, CELL_PX);
       drawExplosion(ctx, ms);
+    });
+  }
+  for (const { x, y, ms } of bursts) {
+    const corner = { x: x - BURST_REACH, y: y - BURST_REACH };
+    place(corner, 2 * BURST_REACH, 2 * BURST_REACH, () => {
+      ctx.translate(BURST_REACH * CELL_PX, BURST_REACH * CELL_PX);
+      ctx.scale(CELL_PX, CELL_PX);
+      drawBurst(ctx, ms);
     });
   }
   state.mazerats.forEach((mazerat, i) => {
@@ -582,6 +592,60 @@ export function drawExplosion(ctx: CanvasRenderingContext2D, ms: number): void {
   if (ms < FLASH_MS) {
     ctx.globalAlpha = 1;
     disc(ctx, 0, 0, 1.5 * (1 - ms / FLASH_MS), FLASH);
+  }
+  ctx.restore();
+}
+
+// Spec 3: how far from its centre, in cells, a ghost's burst reaches at most: its drops, 2.4
+// cells out, with their radius. The swell lasts 120 ms and the ring and drops until 450 ms.
+const BURST_REACH = 3;
+const SWELL_MS = 120;
+const BURST_MS = 450;
+const RING = "#b8ffc8";
+const DROP = "#3ddc5a";
+
+// Spec 3: the centres, in maze cells, of the 2 x 2 cells of the ghosts that burst on the ticks
+// in `ticked`, the game states after each tick of a frame, in tick order.
+export function ghostBursts(ticked: readonly GameState[]): Point[] {
+  return ticked.flatMap((state) =>
+    state.bursts.map((p) => ({
+      x: p.x + GHOST_SIZE / 2,
+      y: p.y + GHOST_SIZE / 2,
+    })),
+  );
+}
+
+// Spec 3: a ghost's burst `ms` milliseconds after it began, centred on (0, 0), one unit a cell:
+// for 120 ms the ghost's head swelling, then a ring and 10 drops heading out and fading. Nothing
+// from 450 ms.
+export function drawBurst(ctx: CanvasRenderingContext2D, ms: number): void {
+  if (ms >= BURST_MS) return;
+  ctx.save();
+  if (ms < SWELL_MS) {
+    const swell = 1 + 0.4 * (ms / SWELL_MS);
+    ctx.scale(swell / CELL_PX, swell / CELL_PX);
+    ctx.translate((-GHOST_SIZE * CELL_PX) / 2, (-GHOST_SIZE * CELL_PX) / 2);
+    drawGhost(ctx, { blinking: false });
+  } else {
+    const v = (ms - SWELL_MS) / (BURST_MS - SWELL_MS);
+    const out = 1 - (1 - v) ** 2;
+    ctx.globalAlpha = 1 - v;
+    ctx.strokeStyle = RING;
+    ctx.lineWidth = 0.15;
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.6 + 1.6 * out, 0, 2 * Math.PI);
+    ctx.stroke();
+    const distance = 0.6 + 1.8 * out;
+    for (let k = 0; k < 10; k++) {
+      const angle = (k * Math.PI) / 5;
+      disc(
+        ctx,
+        distance * Math.cos(angle),
+        distance * Math.sin(angle),
+        0.18,
+        DROP,
+      );
+    }
   }
   ctx.restore();
 }
