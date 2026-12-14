@@ -53,9 +53,11 @@ import {
   ghostBursts,
   nestExplosions,
   previewSparks,
+  puffsAt,
   sparksAt,
   VIEW_COLS,
   VIEW_ROWS,
+  type Puffs,
   type Sparks,
   type VermazerEffect,
 } from "./render/view";
@@ -284,6 +286,8 @@ if (canvas && ctx && params.get("preview") === "sprites") {
   // Spec 3: the sparks on deadly walls, kept from frame to frame and dropped as the explosions
   // are; undefined before a game's first frame.
   let sparks: Sparks | undefined;
+  // Spec 3: the air puffs behind the Mazerats' shots, kept as the sparks are.
+  let puffs: Puffs | undefined;
   let last: number | undefined;
   // Spec 3: sound starts muted only when storage holds the game's own muted value.
   let muted = load(MUTE_KEY) === MUTED;
@@ -313,6 +317,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     bursts = [];
     vermazerEffect = undefined;
     sparks = undefined;
+    puffs = undefined;
     refit();
   };
 
@@ -330,6 +335,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     bursts = [];
     vermazerEffect = undefined;
     sparks = undefined;
+    puffs = undefined;
     screen = "playing";
     refit();
     return started;
@@ -374,6 +380,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
     bursts = [];
     vermazerEffect = undefined;
     sparks = undefined;
+    puffs = undefined;
     refit();
   };
 
@@ -516,6 +523,7 @@ if (canvas && ctx && params.get("preview") === "sprites") {
         vermazerEffect && { ...vermazerEffect, ms: now - vermazerEffect.from },
         bursts.map(({ x, y, from }) => ({ x, y, ms: now - from })),
         sparks?.running.map((spark) => ({ ...spark, ms: now - spark.from })),
+        puffs?.running.map(({ x, y, from }) => ({ x, y, ms: now - from })),
       );
       const hud = [
         `Score: ${state.score}`,
@@ -646,9 +654,16 @@ if (canvas && ctx && params.get("preview") === "sprites") {
       // Spec 2.11: then the level screen, or after Z9 the celebration screen.
       showCleared();
     }
-    // Spec 3: the sparks run on every frame the game is drawn, playing or not.
+    // Spec 3: the sparks and puffs run on every frame the game is drawn, playing or not.
     if (!framed() && screen !== "title" && state !== undefined) {
       sparks = sparksAt(sparks, state, carriedMs / TICK_MS, now, Math.random);
+      puffs = puffsAt(
+        puffs,
+        state,
+        carriedMs / TICK_MS,
+        now,
+        screen === "paused",
+      );
     }
     show();
     requestAnimationFrame(frame);

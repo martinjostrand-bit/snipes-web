@@ -7,8 +7,9 @@ Each release covers one milestone (spec 5.5 and 9). Versions follow semantic ver
 - The Vermazer dissolves when it dies, its 8 × 8 squares shrinking and fading away one by one, and builds up again the same way when it comes back.
 - A ghost that bursts is drawn bursting: it swells, then pops into a ring and ten green drops.
 - Deadly walls (M–Z) spark: short electric sparks flicker on the walls in view, also while the game is paused.
+- A Mazerat's shot is propelled by small puffs of air: every 40 ms it leaves a puff behind its tail that grows and fades away where it was left.
 - The maze guide (A–E) now shows only its doorway line, brighter than before, and no longer makes the side walls glow.
-- Open the page with `?preview=effects` to watch the dissolve, the build-up, a burst and the sparks.
+- Open the page with `?preview=effects` to watch the dissolve, the build-up, a burst, the sparks and a Mazerat's shot with its puffs.
 
 ## 1.2.0 – 2026-12-13 – M7 Explosions, maze guide and campaign
 
