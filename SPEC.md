@@ -1,6 +1,6 @@
 # Vermaze 82 — Specification
 
-Dec 14, 2026 · @Martin · Draft v0.31
+Dec 15, 2026 · @Martin · Draft v0.31
 
 - v0.2: sections 5 and 7 filled in from the HundAlder project's GitHub and publishing setup.
 - v0.3: CI, build and quality principles adopted from the MissingFiles project (5.2–5.7, 6.3–6.4, 9, 11).
@@ -31,7 +31,7 @@ Dec 14, 2026 · @Martin · Draft v0.31
 - v0.28: version 1.2 (new milestone M7): a destroyed nest explodes, with a new nestExplosion sound in place of the nest-destroyed beep; a maze guide at letters A–E, a glow on the walls at the next branching room toward the nearest nest; a campaign of 78 levels, A1, A5, A9 to Z9, with a level screen 600 ms after each clear and a celebration screen at the end; Q while paused quits to the start screen; bouncing shots checked again against the original, unchanged; new WP 24–27 (2, 2.3, 2.7, 2.8, 2.9, 2.10, 2.11, 3, 3.1, 3.2, 3.3, 3.4, 4.3, 5.5, 6.2, 6.4, 8, 9, 9.1, 10, 11).
 - v0.29: version 1.3 (new milestone M8): the design principles of the look and its animations are written down in one place (3, Design principles); the Vermazer dissolves when it dies and builds up again when it respawns, a ghost that bursts is drawn bursting, and deadly walls spark, with `?preview=effects` to watch them; shared high scores are left for a later version (1, 2.2, 2.11, 3, 4.3, 5.5, 6.4, 8, 9, 9.1, 10, 11).
 - v0.30: after the play check of 1.3.0: the maze guide shows only its doorway line, at opacity 0.6, so no side wall glows; a Mazerat's shot is drawn propelled by air puffs left behind it; `?preview=effects` gets a fifth slot, "puffs"; new WP 31 and 32 in M8, still version 1.3.0 (3, 3.3, 4.3, 6.4, 9, 9.1, 11).
-- v0.31: Vermazer 3D, a second game in this repository, specified in the addendum `SPEC-VERMAZER3D.md`; the rules move to `shared/` and each game gets its own folder, without changing Vermaze 82, which goes on with its own features and releases; Three.js only for Vermazer 3D (1.2, 4.1, 4.2, 5.1, 8, 10, 11).
+- v0.31: Vermazer 3D, a first-person game on the rules of Vermaze 82, becomes a separate project in its own repository, with a copy of the rules; this spec and repository stay Vermaze 82's only (11).
 
 ## 1. Overview and goals
 
@@ -69,18 +69,6 @@ We are building **Vermaze 82**, a single-player browser maze shooter inspired by
 - **Stored values** are kept under keys that begin with `vermaze-82.`. Values stored by earlier versions under `snipes-web.` keys are not read, so best scores, the last skill level and mute start afresh.
 - **Project files:** WP 19 also brings `CLAUDE.md`, the agents and skills in `.claude/` (the GitHub Release title becomes "Vermaze 82 X.Y.Z") and the body of `README.md` to the new names. Earlier sections of `CHANGELOG.md` keep the old names, as records.
 - **Renamed later, not yet:** the GitHub repository, the `package.json` name and the README title become `vermaze-82`. The Cloudflare Worker stays `snipes-web` for now, because renaming it changes the `workers.dev` URL (10).
-
-### 1.2 Vermazer 3D
-
-**Vermazer 3D** is a second, separate game in this repository: the rules of Vermaze 82 shown in first person through the Vermazer's eyes, with a radar and X-ray walls of its own. It is specified in the addendum `SPEC-VERMAZER3D.md`.
-
-- **This spec stays the source of truth for the rules of both games.** The addendum says what Vermazer 3D adds or does differently in play, look and controls. Where the two disagree on those, the addendum holds for Vermazer 3D only, and Vermaze 82 is unchanged.
-- **Code layout, tooling, CI, publishing and versioning follow this spec (4, 5, 7) for both games.** The addendum's "Code and repository" section is a summary; where it differs, for example on the games' paths, this spec holds.
-- **Vermaze 82 goes on as a game of its own,** with new features, milestones and releases as before. Work on Vermazer 3D does not hold it back.
-- **New rules reach both games.** A rule is anything that `step` or another pure function in `shared/` (4.2) computes, and a rule feature for Vermaze 82 is written there, so Vermazer 3D gets it too, unless the addendum says otherwise. A feature that only draws, plays sound or reads input, such as an animation (3), belongs to the folder of the game that has it.
-- **A change to `shared/` keeps the tests of both games green.** Its test-writer commit may update the other game's tests that the rule change makes wrong (6.3 rule 2). Anything more the other game needs, such as its controls or drawing, is a work package of that game.
-- **Code layout:** the rules move to `shared/`, and each game gets its own folder (4.2). The move is made first, without changing Vermaze 82, and is checked by its existing tests before any 3D work starts.
-- Vermazer 3D's own open questions are listed in its addendum; those that touch Vermaze 82 too are in 10. Its decisions are recorded in 11, like those of Vermaze 82.
 
 ## 2. Gameplay
 
@@ -558,7 +546,7 @@ A campaign (2.11) shows the **level screen** after each level but the last, and 
 
 ## 4. Technical architecture
 
-Static pages in TypeScript, built with Vite, with no backend, and for Vermaze 82 no runtime dependencies (4.1).
+A static single-page app in TypeScript, built with Vite, with no runtime dependencies and no backend.
 
 ### 4.1 Stack
 
@@ -571,8 +559,6 @@ Static pages in TypeScript, built with Vite, with no backend, and for Vermaze 82
 | Storage              | `localStorage`                         | High score and options only                                   |
 | Hosting              | Cloudflare Workers, static assets only | Same Cloudflare account and pipeline as HundAlder (section 7) |
 | Runtime dependencies | None                                   | Keeps it small and easy to maintain                           |
-
-This stack is Vermaze 82's. Vermazer 3D renders with Three.js (WebGL) (1.2), its only runtime dependency, a `dependencies` entry in the one `package.json`. Vermaze 82's built page contains no Three.js code.
 
 ### 4.2 Module layout
 
@@ -591,21 +577,6 @@ tests/
 ```
 
 A flat structure within each folder is fine. Add sub-folders only when a folder passes roughly 10 files.
-
-**The layout with two games (1.2).** The repository is moving to a layout with one folder for the shared rules and one per game. Until the move is made, the layout above holds. After it:
-
-```
-shared/        the rules, from src/core/: maze, entities, rules, rng, state; no rendering code
-vermaze82/     the 2D game, from src/render/, src/input/, src/main.ts and src/env.d.ts
-vermazer3d/    the 3D game (SPEC-VERMAZER3D.md), from its first work package on
-tests/         as above
-index.html     stays at the root and loads vermaze82/main.ts
-```
-
-- `shared/` keeps every rule of `core/` above: pure and deterministic, with the lint rule of 4.3. It never imports from `vermaze82/` or `vermazer3d/`, and the two games never import from each other; ESLint enforces this (`no-restricted-imports`), so `npm run check` fails on a wrong import.
-- The move changes no behaviour of Vermaze 82. The existing tests pass with only the paths they import, read or lint changed from `src/…` to the new folders, and with no change to what they assert; the naming (1.1), release (5.5) and lint (4.3) checks then cover the new folders. Its page and URL stay the same; serving the games at their own paths (7) is a later step.
-- After the move, `core/` and `src/core/` in this spec mean `shared/`, and `render/`, `input/` and `main.ts` mean those in `vermaze82/`. The move updates every place that names the old folders: the lint rule (4.3), the coverage threshold (5.6 rule 3, then on `shared/**`), `tsconfig.json`, `index.html`, `/verify`'s check for rule changes (5.7), the agents in `.claude/`, `CLAUDE.md` and `README.md`.
-- A rule change is made once in `shared/` and tested there. Each game keeps its own drawing, input, sound and screens, and their tests.
 
 ### 4.3 Game loop and determinism
 
@@ -626,7 +597,7 @@ One repository on Martin's existing GitHub account, with a small set of standard
 - **Public**, like HundAlder. On GitHub's free plan, branch protection and the required-reviewer gate on the `production` environment (section 7) only work on public repositories.
 - Default branch `main`, protected: changes land via pull request with green CI. The repository setting **Allow auto-merge** is on, so a verified PR merges itself once its checks pass (9.2). (HundAlder uses `master` without branch protection; this project uses `main` and protects it.)
 - Commits are authored as `Martin Strand <martin.jo.strand@pm.me>`, the same git identity as HundAlder. `gh` is logged in as `martinjostrand-bit`.
-- Files at the root: `README.md` (how to run, build, test, deploy, approve a production deploy; license and credits), `SPEC.md` (this document), `SPEC-VERMAZER3D.md` (the Vermazer 3D addendum, 1.2), `CLAUDE.md` (5.7), `.claude/` (5.7), `LICENSE` (MIT, 10), `.editorconfig`, `.gitattributes`, `.gitignore`, `.nvmrc`, `wrangler.jsonc` (section 7).
+- Files at the root: `README.md` (how to run, build, test, deploy, approve a production deploy; license and credits), `SPEC.md` (this document), `CLAUDE.md` (5.7), `.claude/` (5.7), `LICENSE` (MIT, 10), `.editorconfig`, `.gitattributes`, `.gitignore`, `.nvmrc`, `wrangler.jsonc` (section 7).
 - Node 24 LTS pinned in `.nvmrc`, `package.json` `engines` and the CI workflow. The pinned Wrangler needs Node ≥ 22 (HundAlder's CI broke on Node 20 for this reason); Node 22, which HundAlder uses, reaches end of life in April 2027. One package manager (npm), lockfile committed.
 
 ### 5.2 Tools
@@ -820,7 +791,7 @@ The build output is static files in `dist/`. They are published to Cloudflare Wo
 
 ## 8. Non-goals and scope guardrails
 
-Anything not listed in sections 2–7, or for Vermazer 3D in its addendum (1.2), is out of scope until the spec is updated. The list below is for Vermaze 82; for Vermazer 3D it holds unless its addendum says otherwise.
+Anything not listed in sections 2–7 is out of scope until this spec is updated.
 
 **Not in version 1**
 
@@ -828,7 +799,7 @@ Anything not listed in sections 2–7, or for Vermazer 3D in its addendum (1.2),
 - Mobile/touch controls, gamepad support, key rebinding.
 - Accounts, online leaderboards, any backend. Shared high scores with names are wanted for a later version (10).
 - Level editor, mods, save games mid-level, and keeping a campaign across page loads or starting one from a level other than A1 (2.11).
-- Game engines (Phaser etc.), UI frameworks (React etc.), state libraries, ECS frameworks. Vermazer 3D's Three.js is the one exception, for that game only (1.2).
+- Game engines (Phaser etc.), UI frameworks (React etc.), state libraries, ECS frameworks.
 
 **Rules against over-engineering** (also copied into `CLAUDE.md`)
 
@@ -963,18 +934,6 @@ A package that grows beyond its size is split rather than stretched.
 - [x] ~~Bouncing shots against the original (before version 1.2): how many bounces, and does the Vermazer's own shot kill it?~~ Checked (Dec 10) in the original's source: 1 to 8 bounces drawn when fired, and any bullet that comes back kills the player; 2.5 already matches, unchanged (2.9).
 - [x] ~~Campaign (before WP 26): which levels, and lives between levels~~ Decided (Dec 10): 78 levels A1, A5, A9 to Z9; each level starts with its digit's lives; a game over ends the campaign (2.11).
 - [ ] Shared high scores (wanted after version 1.3): the 10 highest scores for each skill level and for the campaign, kept on a server for all players, and a name of up to 10 characters typed for a score that reaches the top 10. Before it is specified: where the lists live (for example a Cloudflare D1 database in the same Worker, 7), how made-up scores are kept out (for example the Worker replaying the seed and input log, 4.3), where the lists are shown and what happens to the local bests, which characters a name may use and how bad names are removed, what this means for privacy (7, is a typed name personal data?) and for "no backend" (1, 8), whether it is a 1.x version or 2.0 (8 says "Not in version 1"), whether games with `?won=1` or `?seed=N` and campaign levels may enter the lists, and rate limits for the Worker.
-- [ ] Vermazer 3D (1.2): its own open questions are listed in `SPEC-VERMAZER3D.md`. Those that touch Vermaze 82 too, to settle before the 3D work that needs them:
-  - Versions, tags and GitHub Release titles for two games from one `package.json` (5.5).
-  - Before Vermazer 3D's first release: is its page left out of the production build, or published unlinked at a path? A `v*` tag deploys the whole `dist/` (5.4, 7).
-  - At which paths the two games are served, and what the root shows (7).
-  - Movement and aim (2.2, 2.5, 2.8): if Vermazer 3D gets rules of its own, they live outside `shared/`.
-  - Whether view-only data that one game's drawing needs (the slides, the aim, the shot number and the burst positions in `GameState`, and the maze guide in `core/`) may stay in `shared/`, which the rules never read, or moves out.
-  - Stored values: a key prefix for Vermazer 3D (for example `vermazer-3d.`), and whether it shares any value, such as mute, with Vermaze 82 (1.1).
-  - Whether 8's "Not in version 1" list (mobile, key rebinding and so on) binds Vermazer 3D.
-  - Whether a pull request that changes only `SPEC-VERMAZER3D.md` gets the spec-only fast path (5.4).
-  - Whether the addendum gets numbered sections, so tests can name them (5.6 rule 10), and where Vermazer 3D's work packages are listed (9.1 or the addendum).
-  - Where Vermazer 3D's tests go, whether it gets a coverage threshold of its own, and whether its e2e tests run in all three browsers (6.1).
-  - Whether the repository is still renamed `vermaze-82` (1.1).
 
 ## 11. Decisions log
 
@@ -1031,7 +990,7 @@ Decisions are recorded here with their date when they are made, as in MissingFil
 | 2026-12-13 | Version 1.3 (M8) is animations only: the Vermazer dissolves in 8 × 8 squares when it dies and builds up the same way when it respawns, a bursting ghost swells and pops, and deadly walls spark, all drawn only and timed by frame time. The design principles of the look are written down in 3, with the palette, so new elements follow them. After spec review: the HUD and panel text colour #cccccc joins the palette; bursts are drawn under the Mazerats, ghosts, shots and the Vermazer; a death during a build-up dissolves only the squares already shown; `?preview=effects` shows the four effects, since a burst is rare in play. Shared high scores with names are left for a later version, because they need a server, protection against made-up scores and name moderation (10)                                                                                                                                                                                                                                                                                                                                                                          | 1, 2.2, 2.11, 3, 4.3, 5.5, 6.4, 8, 9, 9.1, 10               |
 | 2026-12-13 | A pull request that changes only `SPEC.md` gets a fast `checks` run: `npm ci` and a Prettier check of `SPEC.md`, with no tests, build, e2e or preview, so spec changes merge in minutes. `checks` still reports, so branch protection is unchanged; every other change and every push to `main` gets the full run                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 5.4                                                         |
 | 2026-12-14 | After the play check of 1.3.0: the maze guide's glow on the side walls looked like a stray glow on a wall, above all where one side was open, so the guide shows only its doorway line, brighter (opacity 0.6) since it is now the only cue. A Mazerat's shot is drawn propelled by air puffs, an effect drawn only, with no random draws and no view-only data, and a puff every 40 ms only in frames that ran a tick, so paused shots do not pile up puffs. Both ship in 1.3.0 as WP 31 and 32, so its release waits for them. Puffs begin only while the game is being played, not on frames that ran a tick, so displays faster than 60 Hz get an even trail, and they are drawn under the nests so they never cover one. Replaces the 2026-12-10 rule that the guide room glows on the wall cells beside its exit; the 2026-12-10 doorway line stays, now at opacity 0.6                                                                                                                                                                                                                                                                                               | 3, 3.3, 4.3, 6.4, 9, 9.1                                    |
-| 2026-12-14 | Vermazer 3D is a second, separate game in this repository, specified in the addendum `SPEC-VERMAZER3D.md`; this spec stays the source of truth for the rules of both. The rules move from `src/core/` to `shared/`, the 2D game to `vermaze82/` and the 3D game gets `vermazer3d/`; the move comes first, changes no behaviour of Vermaze 82 and is checked by its existing tests. Vermaze 82 goes on with its own features and releases, and a new rule reaches both games unless the addendum says otherwise. Three.js is allowed for Vermazer 3D only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 1.2, 4.1, 4.2, 5.1, 8, 10                                   |
+| 2026-12-15 | Vermazer 3D, a first-person game on the rules of Vermaze 82, is a separate project in its own repository, with its own spec, Worker, versions and releases. It starts from a copy of `src/core/` at version 1.3.0 (commit 8fdb2b3); a rule change is ported by hand between the two games, and the CHANGELOG names where it came from. This repository, its layout and its spec stay Vermaze 82's only. Considered and not chosen: both games in this repository with the rules in `shared/`, because the 3D game may need rules of its own for movement and aim, and the games would hold back each other's releases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 1, 11                                                       |
 
 ## Sources
 
